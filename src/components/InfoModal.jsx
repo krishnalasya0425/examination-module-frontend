@@ -1,69 +1,170 @@
-import React from "react";
+import React, { useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 const InfoModal = ({ isOpen, onClose, title, message, type = "info" }) => {
-    if (!isOpen) return null;
+  const isError = type === "error";
+  const isSuccess = type === "success";
 
-    const isError = type === "error";
-    const isSuccess = type === "success";
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
 
-    return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          <style>{`
+            .modal-overlay * {
+              box-sizing: border-box;
+              font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            }
+          `}</style>
+
+          <div className="modal-overlay" style={{
+            position: 'fixed', inset: 0, zIndex: 9999,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: 20,
+          }}>
             {/* Backdrop */}
-            <div
-                className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-                onClick={onClose}
-            ></div>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={onClose}
+              style={{
+                position: 'absolute', inset: 0,
+                background: 'rgba(26, 5, 1, 0.4)',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+              }}
+            />
 
             {/* Modal Card */}
-            <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden transform transition-all scale-100 animate-in fade-in zoom-in duration-200">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 10 }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              style={{
+                position: 'relative',
+                background: '#fff',
+                borderRadius: 16,
+                width: '100%',
+                maxWidth: 360,
+                overflow: 'hidden',
+                boxShadow: '0 24px 48px rgba(26, 5, 1, 0.15), 0 4px 12px rgba(26, 5, 1, 0.08)',
+              }}
+            >
+              {/* Top accent line */}
+              <div style={{
+                height: 3,
+                background: isError
+                  ? 'linear-gradient(90deg, #DC2626, #EF4444)'
+                  : isSuccess
+                    ? 'linear-gradient(90deg, #1A0501, #3D1008)'
+                    : 'linear-gradient(90deg, #1A0501, #5C1D0E)',
+              }} />
 
-                {/* Header Bar */}
-                <div className={`h-2 w-full ${isError ? 'bg-red-500' : isSuccess ? 'bg-green-500' : 'bg-blue-500'}`}></div>
+              <div style={{ padding: '28px 28px 24px', textAlign: 'center' }}>
 
-                <div className="p-6 text-center">
-                    {/* Icon */}
-                    <div className={`mx-auto flex items-center justify-center w-12 h-12 rounded-full mb-4 ${isError ? 'bg-red-100 text-red-600' :
-                            isSuccess ? 'bg-green-100 text-green-600' :
-                                'bg-blue-100 text-blue-600'
-                        }`}>
-                        {isError && (
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        )}
-                        {isSuccess && (
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                            </svg>
-                        )}
-                        {!isError && !isSuccess && (
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                        )}
-                    </div>
+                {/* Icon */}
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ delay: 0.1, type: 'spring', stiffness: 400, damping: 20 }}
+                  style={{
+                    width: 48, height: 48, borderRadius: '50%',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    margin: '0 auto 16px',
+                    background: isError ? '#FEF2F2' : isSuccess ? '#FAF6F4' : '#F8F6F5',
+                    border: `1.5px solid ${isError ? '#FECACA' : isSuccess ? '#E5DDD9' : '#E5DDD9'}`,
+                  }}
+                >
+                  {isError && (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="15" y1="9" x2="9" y2="15" />
+                      <line x1="9" y1="9" x2="15" y2="15" />
+                    </svg>
+                  )}
+                  {isSuccess && (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1A0501" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  )}
+                  {!isError && !isSuccess && (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1A0501" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="12" y1="16" x2="12" y2="12" />
+                      <line x1="12" y1="8" x2="12.01" y2="8" />
+                    </svg>
+                  )}
+                </motion.div>
 
-                    <h3 className="text-lg font-bold text-gray-900 mb-2">
-                        {title}
-                    </h3>
+                {/* Title */}
+                <h3 style={{
+                  fontSize: 16, fontWeight: 700, color: '#1A0501',
+                  margin: '0 0 8px 0', letterSpacing: '-0.01em',
+                }}>
+                  {title}
+                </h3>
 
-                    <p className="text-sm text-gray-500 mb-6">
-                        {message}
-                    </p>
+                {/* Message */}
+                <p style={{
+                  fontSize: 13, color: '#9a8e88', lineHeight: 1.55,
+                  margin: '0 0 24px 0', fontWeight: 400,
+                }}>
+                  {message}
+                </p>
 
-                    <button
-                        onClick={onClose}
-                        className={`w-full py-2.5 px-4 rounded-xl text-white font-medium text-sm transition-transform active:scale-95 ${isError ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/30' :
-                                isSuccess ? 'bg-green-600 hover:bg-green-700 shadow-lg shadow-green-500/30' :
-                                    'bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-500/30'
-                            }`}
-                    >
-                        Okay, Got it
-                    </button>
-                </div>
-            </div>
-        </div>
-    );
+                {/* Button */}
+                <motion.button
+                  onClick={onClose}
+                  whileTap={{ scale: 0.97 }}
+                  style={{
+                    width: '100%',
+                    padding: '11px 20px',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    letterSpacing: '0.01em',
+                    color: '#fff',
+                    background: isError ? '#DC2626' : '#1A0501',
+                    border: 'none',
+                    borderRadius: 10,
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    boxShadow: isError
+                      ? '0 4px 12px rgba(220, 38, 38, 0.25)'
+                      : '0 4px 12px rgba(26, 5, 1, 0.15)',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-1px)';
+                    e.currentTarget.style.boxShadow = isError
+                      ? '0 6px 16px rgba(220, 38, 38, 0.3)'
+                      : '0 6px 16px rgba(26, 5, 1, 0.2)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0)';
+                    e.currentTarget.style.boxShadow = isError
+                      ? '0 4px 12px rgba(220, 38, 38, 0.25)'
+                      : '0 4px 12px rgba(26, 5, 1, 0.15)';
+                  }}
+                >
+                  Got it
+                </motion.button>
+              </div>
+            </motion.div>
+          </div>
+        </>
+      )}
+    </AnimatePresence>
+  );
 };
 
 export default InfoModal;

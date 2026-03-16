@@ -7,6 +7,7 @@ import ForgotPassword from '../pages/ForgotPassword';
 import MainLayout from './Mainlayout';
 import { useAuth} from '../context/AuthContext';
 import Register from "../pages/Register";
+import LandingPage from "../pages/LandingPage";
 
 
 const AppRoutes = () => {
@@ -15,9 +16,10 @@ const AppRoutes = () => {
   if (loading) return <div>Loading...</div>; // prevents redirect
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<Login />} />
       <Route path="/forgotpassword" element={<ForgotPassword />} />
-       <Route path="/register" element={<Register />} />
+      <Route path="/register" element={<Register />} />
 
       {user ? (
         <Route path="/*" element={<MainLayout />} />
@@ -31,5 +33,3 @@ const AppRoutes = () => {
 export default AppRoutes;
 
 
-
- 

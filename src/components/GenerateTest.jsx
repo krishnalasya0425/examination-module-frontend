@@ -4,41 +4,32 @@ import { classAPI } from "../entities/class";
 import test from "../entities/test";
 import Users from "../entities/users";
 import {
-  FaFilePdf,
-  FaMagic,
-  FaCheckCircle,
-  FaListOl,
-  FaFileAlt,
-  FaArrowLeft,
-  FaRandom,
-  FaLayerGroup,
+  FaFilePdf, FaMagic, FaCheckCircle, FaListOl, FaFileAlt, FaArrowLeft,
+  FaRandom, FaLayerGroup, FaRobot, FaBrain, FaLanguage, FaChartBar,
 } from "react-icons/fa";
 import {
-  FiUpload,
-  FiCheckCircle as FiCheck,
-  FiFileText,
-  FiList,
-  FiClock,
-  FiActivity,
-  FiLayers
+  FiUpload, FiCheckCircle as FiCheck, FiFileText, FiList, FiClock,
+  FiActivity, FiLayers, FiZap, FiCpu, FiAlertTriangle, FiX,
 } from "react-icons/fi";
+
+const GOLD = '#D4AF37';
+const DARK = '#1A0501';
+const CREAM = '#FAEEEB';
 
 const GenerateTest = () => {
   const { classId: urlClassId } = useParams();
   const navigate = useNavigate();
 
-  // Get user info and URL params
   const role = localStorage.getItem("role");
   const userId = localStorage.getItem("id");
   const queryParams = new URLSearchParams(window.location.search);
   const studentId = queryParams.get("studentId");
   const requestId = queryParams.get("requestId");
 
-  // State management
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState(urlClassId || "");
   const [title, setTitle] = useState("");
-  const [numberOfSets, setNumberOfSets] = useState(studentId ? 1 : 3); // 1 set for retest, 3 for regular
+  const [numberOfSets, setNumberOfSets] = useState(studentId ? 1 : 3);
   const [questionsPerSet, setQuestionsPerSet] = useState(10);
   const [questionBankFile, setQuestionBankFile] = useState(null);
   const [retestStudentName, setRetestStudentName] = useState("");
@@ -47,33 +38,62 @@ const GenerateTest = () => {
   const [messageType, setMessageType] = useState("");
   const [showFormatGuide, setShowFormatGuide] = useState(false);
   const [showFormatModal, setShowFormatModal] = useState(false);
+  const [generationMode, setGenerationMode] = useState("manual");
 
-  // Exam Config
+  const [aiConfig, setAiConfig] = useState({
+    language: "english",
+    difficulty: "medium",
+    num_questions: 30,
+    num_mcq: 15,
+    num_tf_true: 5,
+    num_tf_false: 5,
+    num_fitb: 5,
+  });
+  const [aiStatus, setAiStatus] = useState("");
+  const [aiQuestions, setAiQuestions] = useState([]);
+
   const [examConfig, setExamConfig] = useState({
     examType: "UNTIMED",
     durationMinutes: 60,
     startTime: "",
     endTime: "",
-    passThreshold: 5
+    passThreshold: 5,
   });
 
-  // Load classes for instructor (if no classId in URL)
+  const [studentCount, setStudentCount] = useState(0);
+  const [loadingStudentCount, setLoadingStudentCount] = useState(false);
+
   useEffect(() => {
-    if (role === "Instructor" && !urlClassId) {
-      loadClasses();
-    }
-    if (studentId) {
-      // Fetch student name and set title
-      loadStudentName(studentId);
-    }
+    if (role === "Instructor" && !urlClassId) loadClasses();
+    if (studentId) loadStudentName(studentId);
   }, []);
+
+  useEffect(() => {
+    if (selectedClassId && !studentId) loadStudentCount(selectedClassId);
+    setAiQuestions([]);
+    setAiStatus("");
+  }, [selectedClassId]);
+
+  useEffect(() => {
+    const total = Math.max(1, numberOfSets * questionsPerSet);
+    const base = Math.floor(total / 4);
+    setAiConfig((prev) => ({
+      ...prev,
+      num_questions: total,
+      num_mcq: base * 2,
+      num_tf_true: base,
+      num_tf_false: base,
+      num_fitb: total - base * 4,
+    }));
+    setAiQuestions([]);
+    setAiStatus("");
+  }, [numberOfSets, questionsPerSet]);
 
   const loadClasses = async () => {
     try {
       const data = await classAPI.getAllClasses(userId);
       setClasses(data);
-    } catch (err) {
-      console.error("Failed to load classes", err);
+    } catch {
       setMessage("Failed to load classes");
       setMessageType("error");
     }
@@ -82,28 +102,16 @@ const GenerateTest = () => {
   const loadStudentName = async (id) => {
     try {
       const userData = await Users.getUserById(id);
-      if (userData && userData.name) {
+      if (userData?.name) {
         setRetestStudentName(userData.name);
         setTitle(`Retest for ${userData.name}`);
       } else {
         setTitle(`Retest for Student #${id}`);
       }
-    } catch (err) {
-      console.error("Failed to load student name", err);
+    } catch {
       setTitle(`Retest for Student #${id}`);
     }
   };
-
-  // New state for student count
-  const [studentCount, setStudentCount] = useState(0);
-  const [loadingStudentCount, setLoadingStudentCount] = useState(false);
-
-  // Load student count when class is selected
-  useEffect(() => {
-    if (selectedClassId && !studentId) {
-      loadStudentCount(selectedClassId);
-    }
-  }, [selectedClassId]);
 
   const loadStudentCount = async (classId) => {
     try {
@@ -111,75 +119,39 @@ const GenerateTest = () => {
       const students = await classAPI.getStudentsInClass(classId);
       const count = Array.isArray(students) ? students.length : 0;
       setStudentCount(count);
-
-      // Adjust numberOfSets if it exceeds student count
-      if (numberOfSets > count && count > 0) {
-        setNumberOfSets(count);
-      }
-    } catch (err) {
-      console.error("Failed to load student count", err);
+      if (numberOfSets > count && count > 0) setNumberOfSets(count);
+    } catch {
       setStudentCount(0);
     } finally {
       setLoadingStudentCount(false);
     }
   };
 
-  const handleQuestionBankChange = (file) => {
-    setQuestionBankFile(file);
+  const computedTotal = numberOfSets * questionsPerSet;
+  const aiSum = aiConfig.num_mcq + aiConfig.num_tf_true + aiConfig.num_tf_false + aiConfig.num_fitb;
+  const aiSumValid = aiSum === computedTotal;
+
+  const updateAi = (field, val) => {
+    setAiConfig((prev) => ({ ...prev, [field]: val }));
+    setAiQuestions([]);
+    setAiStatus("");
   };
 
-  const AddTest = async () => {
-    // Check access
-    if (role === "Admin") {
-      setMessage("⚠️ Access Denied: You are an Admin. Only Instructors can create tests.");
-      setMessageType("error");
-      return;
-    }
-    if (role !== "Instructor") {
-      setMessage("⚠️ Access Denied: Only Instructors can generate tests.");
-      setMessageType("error");
-      return;
-    }
-
-    // Validation
-    if (!title.trim()) {
-      setMessage("❌ Test Name Required");
-      setMessageType("error");
-      return;
-    }
-    if (!selectedClassId) {
-      setMessage("❌ Class Selection Required");
-      setMessageType("error");
-      return;
-    }
-    if (!userId) {
-      setMessage("❌ Authentication Error");
-      setMessageType("error");
-      return;
-    }
-    if (!questionBankFile) {
-      setMessage("❌ Please upload a Question Bank PDF file");
-      setMessageType("error");
-      return;
-    }
-    if (numberOfSets < 1 || questionsPerSet < 1) {
-      setMessage("❌ Number of sets and questions per set must be at least 1");
-      setMessageType("error");
-      return;
-    }
-
-    // Validate number of sets against student count (only for regular tests, not retests)
+  const handleManualSubmit = async () => {
+    if (role === "Admin") return setMessage("⚠️ Admins cannot create tests."), setMessageType("error");
+    if (role !== "Instructor") return setMessage("⚠️ Only Instructors can generate tests."), setMessageType("error");
+    if (!title.trim()) return setMessage("❌ Test Name Required"), setMessageType("error");
+    if (!selectedClassId) return setMessage("❌ Class Selection Required"), setMessageType("error");
+    if (!userId) return setMessage("❌ Authentication Error"), setMessageType("error");
+    if (!questionBankFile) return setMessage("❌ Please upload a Question Bank PDF file"), setMessageType("error");
     if (!studentId && studentCount > 0 && numberOfSets > studentCount) {
-      setMessage(`❌ Cannot create ${numberOfSets} test sets! You can only create up to ${studentCount} sets because there are only ${studentCount} student${studentCount !== 1 ? 's' : ''} in this class. Each student must receive a unique test set.`);
+      setMessage(`❌ Cannot create ${numberOfSets} sets. Maximum is ${studentCount} (number of students in class).`);
       setMessageType("error");
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-
-    if (examConfig.examType === 'TIMED' && !examConfig.durationMinutes) {
-      setMessage("❌ Please specify duration for TIMED exam");
-      setMessageType("error");
-      return;
+    if (examConfig.examType === "TIMED" && !examConfig.durationMinutes) {
+      return setMessage("❌ Please specify duration for TIMED exam"), setMessageType("error");
     }
 
     try {
@@ -187,39 +159,32 @@ const GenerateTest = () => {
       setMessage("🔄 Processing... Please wait.");
       setMessageType("info");
 
-      // 1. Create Test Container
       const res = await test.addTest(title, userId, selectedClassId, studentId, requestId);
       const newTestId = res.testId;
 
-      // 2. Upload Question Bank and Generate Sets
       const formData = new FormData();
-      formData.append('questionBank', questionBankFile);
-      formData.append('numberOfSets', numberOfSets);
-      formData.append('questionsPerSet', questionsPerSet);
-      formData.append('examType', examConfig.examType);
-      formData.append('passThreshold', examConfig.passThreshold);
-      formData.append('classId', selectedClassId);
-
-      if (examConfig.durationMinutes) formData.append('durationMinutes', examConfig.durationMinutes);
-      if (examConfig.startTime) formData.append('startTime', examConfig.startTime);
-      if (examConfig.endTime) formData.append('endTime', examConfig.endTime);
+      formData.append("questionBank", questionBankFile);
+      formData.append("numberOfSets", numberOfSets);
+      formData.append("questionsPerSet", questionsPerSet);
+      formData.append("examType", examConfig.examType);
+      formData.append("passThreshold", examConfig.passThreshold);
+      formData.append("classId", selectedClassId);
+      if (examConfig.durationMinutes) formData.append("durationMinutes", examConfig.durationMinutes);
+      if (examConfig.startTime) formData.append("startTime", examConfig.startTime);
+      if (examConfig.endTime) formData.append("endTime", examConfig.endTime);
 
       const result = await test.generateSetsFromQuestionBank(newTestId, formData);
-
-      setMessage(`✅ Success! Created ${result.numberOfSets} sets with ${result.questionsPerSet} questions each from a bank of ${result.totalQuestions} questions!`);
+      setMessage(`✅ Created ${result.numberOfSets} sets with ${result.questionsPerSet} questions each from ${result.totalQuestions} questions!`);
       setMessageType("success");
-      setTimeout(() => {
-        navigate(`/${selectedClassId}/docs`);
-      }, 2000);
-
+      setTimeout(() => navigate(`/${selectedClassId}/docs`), 2000);
     } catch (error) {
-      console.error('Test creation error:', error);
       const errorMsg = error.message || "Unknown error";
-
-      if (errorMsg.includes("No questions found") ||
+      if (
+        errorMsg.includes("No questions found") ||
         errorMsg.includes("Failed to parse PDF") ||
         errorMsg.includes("corrupted") ||
-        errorMsg.includes("Failed to extract text")) {
+        errorMsg.includes("Failed to extract text")
+      ) {
         setShowFormatModal(true);
       } else {
         setMessage("❌ Failed: " + errorMsg);
@@ -230,187 +195,236 @@ const GenerateTest = () => {
     }
   };
 
+  const handleAISubmit = async () => {
+    if (role !== "Instructor") return setMessage("⚠️ Only Instructors can generate tests."), setMessageType("error");
+    if (!title.trim()) return setMessage("❌ Test Name Required"), setMessageType("error");
+    if (!selectedClassId) return setMessage("❌ Class Selection Required"), setMessageType("error");
+    if (!aiSumValid) return setMessage(`❌ AI question types must sum to ${computedTotal}. Current sum: ${aiSum}.`), setMessageType("error");
+    if (questionsPerSet > computedTotal) {
+      return setMessage(`❌ Questions per set (${questionsPerSet}) cannot exceed AI total questions (${computedTotal}).`), setMessageType("error");
+    }
+    if (!studentId && studentCount > 0 && numberOfSets > studentCount) {
+      setMessage(`❌ Cannot create ${numberOfSets} sets. Maximum is ${studentCount} students.`);
+      setMessageType("error");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setMessage("🤖 Phase 1/3 — Asking AI to generate questions from class PDFs...");
+      setMessageType("info");
+      setAiStatus("generating");
+
+      const aiResult = await test.generateAIMCQs(selectedClassId, {
+        num_questions: computedTotal,
+        num_mcq: aiConfig.num_mcq,
+        num_tf_true: aiConfig.num_tf_true,
+        num_tf_false: aiConfig.num_tf_false,
+        num_fitb: aiConfig.num_fitb,
+        language: aiConfig.language,
+        difficulty: aiConfig.difficulty,
+      });
+
+      const generatedQs = aiResult.questions || [];
+      setAiQuestions(generatedQs);
+      setAiStatus("done");
+
+      if (generatedQs.length === 0) {
+        throw new Error("AI returned 0 questions. Check that the class has uploaded PDFs.");
+      }
+
+      setMessage(`✅ AI generated ${generatedQs.length} questions! Phase 2/3 — Creating test...`);
+      setMessageType("info");
+
+      const res = await test.addTest(title, userId, selectedClassId, studentId, requestId);
+      const newTestId = res.testId;
+
+      setMessage(`⚙️ Phase 3/3 — Distributing questions across ${numberOfSets} test sets...`);
+      setMessageType("info");
+
+      const setsResult = await test.generateSetsFromAI(newTestId, {
+        questions: generatedQs,
+        numberOfSets,
+        questionsPerSet,
+        examType: examConfig.examType,
+        durationMinutes: examConfig.examType === "TIMED" ? examConfig.durationMinutes : null,
+        passThreshold: examConfig.passThreshold,
+        classId: selectedClassId,
+      });
+
+      setMessage(`✅ Done! AI generated ${generatedQs.length} questions → created ${setsResult.numberOfSets} test sets (${setsResult.questionsPerSet} questions each) and assigned to all students.`);
+      setMessageType("success");
+      setTimeout(() => navigate(`/${selectedClassId}/docs`), 3000);
+    } catch (error) {
+      setAiStatus("error");
+      setMessage("❌ AI generation failed: " + (error.message || "Unknown error"));
+      setMessageType("error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const isAI = generationMode === "ai";
+
+  const msgColors = {
+    success: { bg: '#dcfce7', border: '#86efac', text: '#166534' },
+    error: { bg: '#fef2f2', border: '#fca5a5', text: '#991b1b' },
+    info: { bg: '#eff6ff', border: '#93c5fd', text: '#1e40af' },
+  };
+
   return (
-    <div className="min-h-screen p-6" style={{ backgroundColor: '#f0fdf4' }}>
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
+    <div className="min-h-screen p-6" style={{ backgroundColor: CREAM, fontFamily: "'Inter', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        @keyframes slideUp { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+        @keyframes shimmer { 0%{background-position:-200% center;} 100%{background-position:200% center;} }
+        @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.5;} }
+        @keyframes spin { from{transform:rotate(0deg);} to{transform:rotate(360deg);} }
+        @keyframes bounceIn { 0%{transform:scale(0.8);opacity:0;} 60%{transform:scale(1.05);} 100%{transform:scale(1);opacity:1;} }
+        .slide-up { animation: slideUp 0.5s ease-out forwards; }
+        .fade-in { animation: fadeIn 0.35s ease-out forwards; }
+        .bounce-in { animation: bounceIn 0.4s ease-out forwards; }
+        .gold-text { background:linear-gradient(90deg,#D4AF37,#F7E98E,#D4AF37); background-size:200% auto; animation:shimmer 3s linear infinite; -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+        .card { background:white; border-radius:20px; border:1.5px solid rgba(26,5,1,0.06); box-shadow:0 4px 24px rgba(26,5,1,0.06); }
+        .input-field { background:#FAEEEB; border:2px solid rgba(26,5,1,0.1); color:#1A0501; border-radius:12px; padding:12px 16px; font-weight:600; font-size:14px; transition:all 0.25s ease; outline:none; width:100%; }
+        .input-field:focus { border-color:#D4AF37; box-shadow:0 0 0 3px rgba(212,175,55,0.15); }
+        .mode-card { transition:all 0.35s cubic-bezier(0.25,0.46,0.45,0.94); cursor:pointer; border:2px solid transparent; background:white; border-radius:16px; padding:20px; }
+        .mode-card:hover { transform:translateY(-3px); box-shadow:0 12px 40px rgba(26,5,1,0.1); }
+        .mode-card.active-manual { border-color:#D4AF37; background:linear-gradient(135deg,#fffbeb,white); box-shadow:0 8px 32px rgba(212,175,55,0.2); }
+        .mode-card.active-ai { border-color:#7c3aed; background:linear-gradient(135deg,#f5f3ff,white); box-shadow:0 8px 32px rgba(124,58,237,0.2); }
+        .btn-submit { transition:all 0.3s ease; border-radius:16px; font-weight:900; font-size:13px; text-transform:uppercase; letter-spacing:0.1em; padding:16px 24px; width:100%; display:flex; align-items:center; justify-content:center; gap:8px; }
+        .btn-submit:hover:not(:disabled) { transform:scale(1.02); box-shadow:0 12px 40px rgba(26,5,1,0.3); }
+        .btn-submit:disabled { opacity:0.5; cursor:not-allowed; }
+        .spin { animation: spin 1s linear infinite; }
+        .pulse-ring { animation: pulse 2s ease-in-out infinite; }
+        ::-webkit-scrollbar { width:4px; } ::-webkit-scrollbar-track { background:transparent; } ::-webkit-scrollbar-thumb { background:rgba(26,5,1,0.15); border-radius:10px; }
+        .section-header { font-size:9px; font-weight:900; text-transform:uppercase; letter-spacing:0.2em; color:rgba(26,5,1,0.4); margin-bottom:8px; display:block; }
+      `}</style>
+
+      <div className="max-w-3xl mx-auto">
+
+        {/* ── Header ── */}
+        <div className="slide-up mb-8" style={{ animationDelay: '0ms' }}>
           <button
-            onClick={() => navigate(selectedClassId ? `/${selectedClassId}/docs` : '/classes')}
-            className="flex items-center gap-2 mb-4 text-gray-600 hover:text-gray-800 transition-colors"
+            onClick={() => navigate(selectedClassId ? `/${selectedClassId}/docs` : "/classes")}
+            className="flex items-center gap-2 mb-5 text-sm font-bold transition-all hover:gap-3"
+            style={{ color: 'rgba(26,5,1,0.5)' }}
           >
-            <FaArrowLeft size={18} />
-            <span>Back to {selectedClassId ? 'Documents' : 'Classes'}</span>
+            <FaArrowLeft size={14} />
+            Back to {selectedClassId ? "Documents" : "Classes"}
           </button>
 
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-3 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-              <FaRandom className="text-white" size={28} />
+          <div className="flex items-center gap-4 mb-4">
+            <div className="p-3.5 rounded-2xl shadow-lg" style={{ backgroundColor: DARK }}>
+              <FaRandom style={{ color: GOLD }} size={26} />
             </div>
             <div>
-              <h1 className="text-3xl font-bold" style={{ color: '#074F06' }}>
-                {studentId ? 'Generate Retest' : 'Generate Test'}
+              <h1 className="text-3xl font-black tracking-tighter" style={{ color: DARK }}>
+                {studentId ? "Generate Retest" : "Generate Test"}
               </h1>
-              <p className="text-gray-600">
-                Upload one PDF with all questions. We'll randomly distribute them across multiple test sets.
+              <p className="text-sm mt-0.5 font-medium" style={{ color: 'rgba(26,5,1,0.5)' }}>
+                Upload a question bank PDF <em>or</em> let AI generate questions from your class PDFs.
               </p>
-              {studentId && (
-                <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-xs font-bold border border-blue-200">
-                  <FaMagic size={12} />
-                  Individual Retest for {retestStudentName || `Student #${studentId}`}
-                </div>
-              )}
             </div>
           </div>
+
+          {studentId && (
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-black uppercase tracking-wider"
+              style={{ backgroundColor: '#ede9fe', color: '#5b21b6', border: '1.5px solid #c4b5fd' }}>
+              <FaMagic size={11} />
+              Individual Retest for {retestStudentName || `Student #${studentId}`}
+            </div>
+          )}
 
           {/* Message Alert */}
           {message && (
             <div
-              className={`p-3 rounded-lg flex items-center gap-2 mb-4 ${messageType === "success" ? "bg-green-100" :
-                messageType === "error" ? "bg-red-100" :
-                  "bg-blue-100"
-                }`}
+              className="bounce-in mt-4 p-4 rounded-2xl flex items-center gap-3 border-2"
+              style={{
+                backgroundColor: msgColors[messageType]?.bg,
+                borderColor: msgColors[messageType]?.border,
+                color: msgColors[messageType]?.text
+              }}
             >
-              {messageType === "success" && <FaCheckCircle className="text-green-600" size={16} />}
-              {messageType === "error" && <FaFileAlt className="text-red-600" size={16} />}
-              {messageType === "info" && <FaListOl className="text-blue-600" size={16} />}
-              <p
-                className={`text-sm font-medium ${messageType === "success" ? "text-green-800" :
-                  messageType === "error" ? "text-red-800" :
-                    "text-blue-800"
-                  }`}
-              >
-                {message}
-              </p>
+              {messageType === "success" && <FaCheckCircle size={16} />}
+              {messageType === "error" && <FiAlertTriangle size={16} />}
+              {messageType === "info" && <FiCpu size={16} />}
+              <p className="text-sm font-bold">{message}</p>
             </div>
           )}
         </div>
 
-        {/* How It Works */}
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl shadow-md p-6 mb-6 border-2 border-blue-200">
-          <div className="flex items-start gap-3 mb-3">
-            <div className="p-2 rounded-lg bg-blue-600">
-              <FiLayers className="text-white" size={24} />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-blue-900">How It Works</h2>
-              <p className="text-sm text-blue-800 mt-1">Simple 3-step process to create randomized test sets</p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
-            <div className="bg-white rounded-lg p-4 border-2 border-blue-200">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">1</div>
-                <h3 className="font-bold text-blue-900">Upload Question Bank</h3>
-              </div>
-              <p className="text-sm text-gray-700">One PDF with all your questions (e.g., 50 questions)</p>
-            </div>
-            <div className="bg-white rounded-lg p-4 border-2 border-blue-200">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">2</div>
-                <h3 className="font-bold text-blue-900">Configure Sets</h3>
-              </div>
-              <p className="text-sm text-gray-700">Specify how many sets and questions per set (e.g., 5 sets × 10 questions)</p>
-            </div>
-            <div className="bg-white rounded-lg p-4 border-2 border-blue-200">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">3</div>
-                <h3 className="font-bold text-blue-900">Random Distribution</h3>
-              </div>
-              <p className="text-sm text-gray-700">Questions randomly distributed to sets, sets randomly assigned to students</p>
-            </div>
-          </div>
-        </div>
-
-        {/* PDF Format Guide */}
-        <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl shadow-md p-6 mb-6 border-2" style={{ borderColor: '#D5F2D5' }}>
-          <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-                <FiFileText className="text-white" size={24} />
+        {/* ── Generation Mode Selector ── */}
+        <div className="slide-up grid grid-cols-2 gap-4 mb-6" style={{ animationDelay: '80ms' }}>
+          <div
+            onClick={() => setGenerationMode("manual")}
+            className={`mode-card ${generationMode === "manual" ? "active-manual" : ""}`}
+          >
+            <div className="flex items-start gap-4">
+              <div className="p-3 rounded-xl flex-shrink-0" style={{
+                backgroundColor: generationMode === "manual" ? DARK : '#F3F4F6'
+              }}>
+                <FaFilePdf size={22} style={{ color: generationMode === "manual" ? GOLD : '#9CA3AF' }} />
               </div>
               <div>
-                <h2 className="text-xl font-bold" style={{ color: '#074F06' }}>PDF Format Requirements</h2>
-                <p className="text-sm text-gray-700">Your PDF must follow this exact format for questions to be parsed correctly</p>
+                <p className="font-black text-sm mb-1" style={{ color: generationMode === "manual" ? DARK : '#6B7280' }}>
+                  Upload Question Bank
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: 'rgba(26,5,1,0.4)' }}>
+                  Upload your own PDF with pre-written questions.
+                </p>
               </div>
             </div>
-            <button
-              onClick={() => setShowFormatGuide(!showFormatGuide)}
-              className="px-4 py-2 text-white rounded-lg font-semibold transition-all"
-              style={{ backgroundColor: '#074F06' }}
-              onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-              onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
-            >
-              {showFormatGuide ? 'Hide' : 'Show'} Example
-            </button>
           </div>
 
-          {showFormatGuide && (
-            <div className="mt-4 bg-white rounded-lg p-6 border-2" style={{ borderColor: '#D5F2D5' }}>
-              <h3 className="font-bold mb-3 flex items-center gap-2" style={{ color: '#074F06' }}>
-                <FiCheck style={{ color: '#074F06' }} />
-                Correct Format Example:
-              </h3>
-              <div className="p-4 rounded-lg font-mono text-sm space-y-3 border-2 border-gray-300" style={{ backgroundColor: '#f0fdf4' }}>
-                <div>
-                  <span className="font-bold" style={{ color: '#074F06' }}>1.</span> <span className="text-gray-800">What is the capital of France?</span>
-                </div>
-                <div className="ml-4 space-y-1">
-                  <div><span className="font-bold" style={{ color: '#16a34a' }}>A.</span> <span className="text-gray-700">London</span></div>
-                  <div><span className="font-bold" style={{ color: '#16a34a' }}>B.</span> <span className="text-gray-700">Paris</span></div>
-                  <div><span className="font-bold" style={{ color: '#16a34a' }}>C.</span> <span className="text-gray-700">Berlin</span></div>
-                  <div><span className="font-bold" style={{ color: '#16a34a' }}>D.</span> <span className="text-gray-700">Madrid</span></div>
-                </div>
-                <div className="ml-4">
-                  <span className="font-bold" style={{ color: '#15803d' }}>Answer:</span> <span className="text-gray-800">B</span>
-                </div>
-
-                <div className="border-t-2 border-gray-300 pt-3 mt-3">
-                  <span className="font-bold" style={{ color: '#074F06' }}>2.</span> <span className="text-gray-800">The Earth is flat.</span>
-                </div>
-                <div className="ml-4 space-y-1">
-                  <div><span className="font-bold" style={{ color: '#16a34a' }}>A.</span> <span className="text-gray-700">True</span></div>
-                  <div><span className="text-blue-600 font-bold">B.</span> <span className="text-gray-700">False</span></div>
-                </div>
-                <div className="ml-4">
-                  <span className="font-bold" style={{ color: '#15803d' }}>Answer:</span> <span className="text-gray-800">False</span>
-                </div>
+          <div
+            onClick={() => setGenerationMode("ai")}
+            className={`mode-card ${generationMode === "ai" ? "active-ai" : ""}`}
+          >
+            <div className="flex items-start gap-4">
+              <div className="p-3 rounded-xl flex-shrink-0" style={{
+                backgroundColor: generationMode === "ai" ? '#7c3aed' : '#F3F4F6'
+              }}>
+                <FaRobot size={22} style={{ color: generationMode === "ai" ? 'white' : '#9CA3AF' }} />
               </div>
-
-              <div className="mt-4 p-4 rounded-lg border-2" style={{ backgroundColor: '#D5F2D5', borderColor: '#074F06' }}>
-                <h4 className="font-bold mb-2" style={{ color: '#074F06' }}>📋 Important Rules:</h4>
-                <ul className="list-disc list-inside space-y-1 text-sm" style={{ color: '#074F06' }}>
-                  <li>Start each question with a number followed by a period (1., 2., 3...)</li>
-                  <li>Options must start with A., B., C., or D. (with period)</li>
-                  <li>Each answer must be on a new line starting with "Answer:" followed by the letter or True/False</li>
-                  <li>Leave blank lines between questions for better readability</li>
-                  <li>PDF must contain selectable text (not scanned images)</li>
-                </ul>
+              <div>
+                <p className="font-black text-sm mb-1" style={{ color: generationMode === "ai" ? '#5b21b6' : '#6B7280' }}>
+                  AI Generate
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: 'rgba(26,5,1,0.4)' }}>
+                  Let AI create questions from your class PDFs automatically.
+                </p>
               </div>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Form Container */}
-        <div className="bg-white rounded-xl shadow-lg p-8 space-y-6">
+        {/* ── AI Warning ── */}
+        {isAI && !selectedClassId && (
+          <div className="slide-up mb-5 p-4 rounded-2xl flex items-center gap-3" style={{ backgroundColor: '#fffbeb', border: '2px solid #fde68a' }}>
+            <FiZap className="text-yellow-600" size={18} />
+            <p className="text-sm text-yellow-800 font-bold">
+              Please select a class before using AI generation — the AI reads PDFs uploaded to that class.
+            </p>
+          </div>
+        )}
+
+        {/* ── Main Form Card ── */}
+        <div className="slide-up card p-8 space-y-7" style={{ animationDelay: '160ms' }}>
 
           {/* Class Selection */}
           {role === "Instructor" && !urlClassId && (
             <div>
-              <label className="flex items-center gap-2 font-semibold text-sm mb-2" style={{ color: '#074F06' }}>
-                <FiList />
-                Select Class *
-              </label>
+              <label className="section-header">Select Class *</label>
               <select
-                className="w-full p-3 border-2 rounded-lg outline-none transition-all bg-white focus:border-green-600"
+                className="input-field"
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
               >
-                <option value="">-- Select Class --</option>
+                <option value="">— Select Class —</option>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.class_name}
-                  </option>
+                  <option key={c.id} value={c.id}>{c.class_name}</option>
                 ))}
               </select>
             </div>
@@ -418,136 +432,262 @@ const GenerateTest = () => {
 
           {/* Test Name */}
           <div>
-            <label className="flex items-center gap-2 font-semibold text-sm mb-2" style={{ color: '#074F06' }}>
-              <FiFileText />
-              Test Name *
-            </label>
+            <label className="section-header">Test Name *</label>
             <input
               type="text"
-              className="w-full p-3 border-2 rounded-lg outline-none transition-all focus:border-green-600"
+              className="input-field"
               placeholder="e.g., Map Reading Mid-Term"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
           </div>
 
-          <hr className="border-gray-100" />
+          <div className="h-px" style={{ backgroundColor: 'rgba(26,5,1,0.06)' }} />
 
-          {/* Question Bank Upload */}
-          <div className="bg-gradient-to-r from-purple-50 to-pink-50 p-6 rounded-xl border-2 border-purple-200">
-            <label className="flex items-center gap-2 font-semibold text-lg mb-3 text-purple-900">
-              <FaFilePdf size={24} /> Upload Question Bank PDF *
-            </label>
-            <p className="text-sm text-purple-800 mb-4">
-              Upload a single PDF containing all your questions. The system will randomly select questions for each set.
-            </p>
-            <div className="bg-white p-4 rounded-lg border-2 border-purple-300">
-              <input
-                type="file"
-                accept=".pdf"
-                className="block w-full text-sm text-gray-500 file:mr-4 file:py-3 file:px-6 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-purple-100 file:text-purple-700 hover:file:bg-purple-200 cursor-pointer"
-                onChange={(e) => handleQuestionBankChange(e.target.files[0])}
-              />
-              {questionBankFile && (
-                <div className="mt-3 flex items-center gap-2 text-green-700">
-                  <FiCheck size={20} />
-                  <span className="font-semibold">{questionBankFile.name}</span>
+          {/* MANUAL: Upload */}
+          {!isAI && (
+            <div className="p-6 rounded-2xl space-y-4" style={{ background: 'linear-gradient(135deg, #fdf4ff, #faf5ff)', border: '2px solid #e9d5ff' }}>
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl" style={{ backgroundColor: '#7c3aed' }}>
+                  <FaFilePdf className="text-white" size={20} />
+                </div>
+                <div>
+                  <p className="font-black text-base" style={{ color: '#5b21b6' }}>Upload Question Bank PDF *</p>
+                  <p className="text-xs" style={{ color: 'rgba(91,33,182,0.6)' }}>Single PDF with all your pre-written questions</p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl" style={{ backgroundColor: 'white', border: '2px dashed #c4b5fd' }}>
+                <input
+                  type="file"
+                  accept=".pdf"
+                  className="block w-full text-sm cursor-pointer"
+                  style={{ color: 'rgba(26,5,1,0.5)' }}
+                  onChange={(e) => setQuestionBankFile(e.target.files[0])}
+                />
+                {questionBankFile && (
+                  <div className="mt-3 flex items-center gap-2 font-bold text-sm" style={{ color: '#059669' }}>
+                    <FiCheck size={16} />
+                    {questionBankFile.name}
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setShowFormatGuide(!showFormatGuide)}
+                className="text-xs font-black uppercase tracking-wider px-4 py-2 rounded-xl transition-all hover:scale-105"
+                style={{ backgroundColor: DARK, color: GOLD }}
+              >
+                {showFormatGuide ? "Hide" : "Show"} PDF Format Guide
+              </button>
+
+              {showFormatGuide && (
+                <div className="fade-in p-4 rounded-xl" style={{ backgroundColor: 'white', border: '1.5px solid #e9d5ff' }}>
+                  <h3 className="font-black mb-3 text-sm" style={{ color: DARK }}>Correct Format Example:</h3>
+                  <div className="p-4 rounded-lg font-mono text-xs space-y-1.5" style={{ backgroundColor: '#1e1e1e', color: '#d4d4d4' }}>
+                    <div><span style={{ color: GOLD }}>1.</span> What is the capital of France?</div>
+                    <div className="ml-4"><span style={{ color: '#4ec9b0' }}>A.</span> London</div>
+                    <div className="ml-4"><span style={{ color: '#4ec9b0' }}>B.</span> Paris</div>
+                    <div className="ml-4"><span style={{ color: '#4ec9b0' }}>C.</span> Berlin</div>
+                    <div className="ml-4"><span style={{ color: '#4ec9b0' }}>D.</span> Madrid</div>
+                    <div className="ml-4"><span style={{ color: '#c586c0' }}>Answer:</span> B</div>
+                  </div>
+                  <ul className="mt-3 text-xs space-y-1.5" style={{ color: 'rgba(26,5,1,0.6)' }}>
+                    {['Start each question with a number followed by a period (1., 2., 3...)',
+                      'Options must start with A., B., C., or D.',
+                      'Each answer on a new line starting with "Answer:"',
+                      'PDF must contain selectable text (not a scanned image)'].map((tip, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span style={{ color: GOLD }}>•</span> {tip}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
-          </div>
+          )}
 
-          <hr className="border-gray-100" />
+          {/* AI MODE: Config */}
+          {isAI && (
+            <div className="p-6 rounded-2xl space-y-5" style={{ background: 'linear-gradient(135deg, #f5f3ff, #ede9fe)', border: '2px solid #c4b5fd' }}>
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl" style={{ backgroundColor: '#7c3aed' }}>
+                  <FaBrain className="text-white" size={20} />
+                </div>
+                <p className="text-xs font-bold" style={{ color: '#5b21b6' }}>
+                  AI will read PDFs uploaded to the selected class and generate questions automatically.
+                </p>
+              </div>
 
-          {/* Set Configuration */}
-          <div className={`grid grid-cols-1 ${!studentId ? 'md:grid-cols-2' : ''} gap-6`}>
-            {/* Only show Number of Sets for regular tests, not retests */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="section-header" style={{ color: 'rgba(91,33,182,0.7)' }}>Language</label>
+                  <select
+                    className="input-field"
+                    style={{ borderColor: '#c4b5fd' }}
+                    value={aiConfig.language}
+                    onChange={(e) => updateAi("language", e.target.value)}
+                  >
+                    <option value="english">English</option>
+                    <option value="hindi">Hindi</option>
+                    <option value="roman-hindi">Roman Hindi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="section-header" style={{ color: 'rgba(91,33,182,0.7)' }}>Difficulty</label>
+                  <select
+                    className="input-field"
+                    style={{ borderColor: '#c4b5fd' }}
+                    value={aiConfig.difficulty}
+                    onChange={(e) => updateAi("difficulty", e.target.value)}
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Total Banner */}
+              <div className="flex items-center gap-3 p-4 rounded-xl" style={{ backgroundColor: 'white', border: '2px solid #c4b5fd' }}>
+                <span className="text-2xl">⚡</span>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="font-black" style={{ color: '#5b21b6' }}>{numberOfSets} sets</span>
+                  <span style={{ color: '#c4b5fd' }}>×</span>
+                  <span className="font-black" style={{ color: '#5b21b6' }}>{questionsPerSet} q/set</span>
+                  <span style={{ color: '#c4b5fd' }}>=</span>
+                  <span className="text-2xl font-black" style={{ color: '#7c3aed' }}>{computedTotal}</span>
+                  <span className="font-bold text-sm" style={{ color: '#6d28d9' }}>total questions from AI</span>
+                </div>
+              </div>
+
+              {/* Question type breakdown */}
+              <div className="p-4 rounded-xl" style={{ backgroundColor: 'white', border: '1.5px solid #e9d5ff' }}>
+                <p className="text-xs font-black uppercase tracking-wider mb-3" style={{ color: '#5b21b6' }}>Question Type Breakdown</p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {[
+                    { key: "num_mcq", label: "MCQ" },
+                    { key: "num_tf_true", label: "True (T/F)" },
+                    { key: "num_tf_false", label: "False (T/F)" },
+                    { key: "num_fitb", label: "Fill in Blank" },
+                  ].map(({ key, label }) => (
+                    <div key={key}>
+                      <label className="text-[9px] font-black uppercase tracking-wider block mb-1.5" style={{ color: 'rgba(91,33,182,0.6)' }}>{label}</label>
+                      <input
+                        type="number"
+                        min="0"
+                        className="input-field text-center"
+                        style={{ borderColor: '#c4b5fd', padding: '8px' }}
+                        value={aiConfig[key]}
+                        onChange={(e) => updateAi(key, parseInt(e.target.value) || 0)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className={`mt-3 flex items-center gap-2 text-xs font-bold ${aiSumValid ? "text-green-700" : "text-red-600"}`}>
+                  {aiSumValid ? <FiCheck size={14} /> : <FiAlertTriangle size={14} />}
+                  Sum: {aiSum} / {aiConfig.num_questions}
+                  {!aiSumValid && ` — must equal ${aiConfig.num_questions}`}
+                </div>
+              </div>
+
+              {aiStatus === "done" && aiQuestions.length > 0 && (
+                <div className="flex items-center gap-2 p-3 rounded-xl" style={{ backgroundColor: '#dcfce7', border: '1.5px solid #86efac' }}>
+                  <FaCheckCircle className="text-green-600" />
+                  <span className="text-sm font-bold text-green-800">✅ {aiQuestions.length} questions generated and ready!</span>
+                </div>
+              )}
+              {aiStatus === "generating" && (
+                <div className="flex items-center gap-3 p-3 rounded-xl" style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd' }}>
+                  <div className="w-5 h-5 rounded-full border-2 border-blue-500 border-t-transparent spin" />
+                  <span className="text-sm font-bold text-blue-800">AI is reading class PDFs... (may take 1–3 minutes)</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="h-px" style={{ backgroundColor: 'rgba(26,5,1,0.06)' }} />
+
+          {/* Sets + Questions per Set */}
+          <div className={`grid grid-cols-1 ${!studentId ? "md:grid-cols-2" : ""} gap-6`}>
             {!studentId && (
               <div>
-                <label className="flex items-center gap-2 font-semibold text-sm mb-3" style={{ color: '#074F06' }}>
-                  <FaLayerGroup /> Number of Sets *
-                </label>
+                <label className="section-header">Number of Sets *</label>
                 <input
                   type="number"
                   min="1"
                   max={studentCount > 0 ? studentCount : 26}
-                  className={`w-full p-3 border-2 rounded-lg font-bold text-lg focus:border-green-600 ${studentCount > 0 && numberOfSets > studentCount ? 'border-red-500 bg-red-50' : ''
-                    }`}
+                  className={`input-field ${studentCount > 0 && numberOfSets > studentCount ? "!border-red-400" : ""}`}
                   value={numberOfSets}
-                  onChange={e => {
+                  onChange={(e) => {
                     const val = parseInt(e.target.value) || 0;
                     const maxSets = studentCount > 0 ? studentCount : 26;
-
                     if (val > maxSets && studentCount > 0) {
-                      // Show warning but allow the value temporarily to trigger validation
                       setNumberOfSets(val);
-                      setMessage(`⚠️ Warning: You can only create up to ${studentCount} test sets for ${studentCount} student${studentCount !== 1 ? 's' : ''}!`);
+                      setMessage(`⚠️ Warning: Maximum ${studentCount} sets for ${studentCount} student${studentCount !== 1 ? "s" : ""}!`);
                       setMessageType("error");
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     } else if (val > 0) {
                       setNumberOfSets(val);
-                      if (message.includes('Warning: You can only create')) {
-                        setMessage('');
-                      }
-                    }
-                  }}
-                  onBlur={() => {
-                    // On blur, enforce the limit
-                    const maxSets = studentCount > 0 ? studentCount : 26;
-                    if (numberOfSets > maxSets && studentCount > 0) {
-                      setNumberOfSets(maxSets);
+                      if (message.includes("Warning:")) setMessage("");
                     }
                   }}
                   disabled={loadingStudentCount}
                 />
-                <p className={`text-xs mt-1 font-semibold ${studentCount > 0 && numberOfSets > studentCount ? 'text-red-600' : 'text-gray-500'}`}>
+                <p className={`text-xs mt-1.5 font-bold ${studentCount > 0 && numberOfSets > studentCount ? "text-red-600" : "text-gray-500"}`}>
                   {studentCount > 0
                     ? numberOfSets > studentCount
                       ? `⚠️ Exceeds limit! Maximum ${studentCount} sets allowed`
-                      : `Maximum ${studentCount} sets (based on ${studentCount} student${studentCount !== 1 ? 's' : ''} in class)`
-                    : 'How many different test variations to create (Set A, B, C...)'}
+                      : `Max ${studentCount} sets (${studentCount} student${studentCount !== 1 ? "s" : ""} in class)`
+                    : "How many different test variations (Set A, B, C...)"}
                 </p>
               </div>
             )}
 
             <div>
-              <label className="flex items-center gap-2 font-semibold text-sm mb-3" style={{ color: '#074F06' }}>
-                <FiList /> Questions Per Set *
-              </label>
+              <label className="section-header">Questions Per Set *</label>
               <input
                 type="number"
                 min="1"
-                className="w-full p-3 border-2 rounded-lg font-bold text-lg focus:border-green-600"
+                max={isAI ? aiConfig.num_questions : undefined}
+                className="input-field"
                 value={questionsPerSet}
-                onChange={e => {
+                onChange={(e) => {
                   const val = parseInt(e.target.value);
                   if (val > 0) setQuestionsPerSet(val);
                 }}
               />
-              <p className="text-xs text-gray-500 mt-1">How many questions each student will receive</p>
+              <p className="text-xs text-gray-500 mt-1.5 font-medium">
+                How many questions each student will receive
+                {isAI && ` (AI generates ${aiConfig.num_questions} total)`}
+              </p>
             </div>
           </div>
 
-          {/* Info Box */}
-          <div className="bg-blue-50 border-2 border-blue-200 rounded-lg p-4">
+          {/* Config Summary */}
+          <div className="p-4 rounded-2xl" style={{ backgroundColor: '#eff6ff', border: '2px solid #bfdbfe' }}>
             <div className="flex items-start gap-3">
-              <FiActivity className="text-blue-600 mt-1" size={20} />
+              <FiActivity className="text-blue-600 mt-0.5" size={18} />
               <div className="text-sm text-blue-900">
-                <p className="font-semibold mb-1">📊 Configuration Summary:</p>
+                <p className="font-black mb-2 text-xs uppercase tracking-wider">Configuration Summary</p>
                 <ul className="space-y-1">
-                  {studentId ? (
+                  {isAI ? (
                     <>
-                      <li>• Creating <span className="font-bold">1 test set</span> for individual student</li>
-                      <li>• The set will have <span className="font-bold">{questionsPerSet} questions</span></li>
-                      <li>• Questions will be <span className="font-bold">randomly selected</span> from your question bank</li>
-                      <li>• Test will be assigned to <span className="font-bold">{retestStudentName || 'the student'}</span></li>
+                      <li className="text-xs">• AI will generate <strong>{aiConfig.num_questions} questions</strong> from class PDFs</li>
+                      <li className="text-xs">• Questions across <strong>{numberOfSets} test sets</strong></li>
+                      <li className="text-xs">• Each student receives <strong>{questionsPerSet} questions</strong></li>
+                      <li className="text-xs">• Language: <strong>{aiConfig.language}</strong> | Difficulty: <strong>{aiConfig.difficulty}</strong></li>
+                    </>
+                  ) : studentId ? (
+                    <>
+                      <li className="text-xs">• Creating <strong>1 test set</strong> for individual student</li>
+                      <li className="text-xs">• The set will have <strong>{questionsPerSet} questions</strong></li>
+                      <li className="text-xs">• Questions will be <strong>randomly selected</strong> from your question bank</li>
                     </>
                   ) : (
                     <>
-                      <li>• You will create <span className="font-bold">{numberOfSets} different test sets</span></li>
-                      <li>• Each set will have <span className="font-bold">{questionsPerSet} questions</span></li>
-                      <li>• Questions will be <span className="font-bold">randomly selected</span> from your question bank</li>
-                      <li>• Sets will be <span className="font-bold">randomly assigned</span> to students</li>
+                      <li className="text-xs">• You will create <strong>{numberOfSets} different test sets</strong></li>
+                      <li className="text-xs">• Each set will have <strong>{questionsPerSet} questions</strong></li>
+                      <li className="text-xs">• Questions randomly selected and <strong>randomly assigned</strong> to students</li>
                     </>
                   )}
                 </ul>
@@ -555,33 +695,29 @@ const GenerateTest = () => {
             </div>
           </div>
 
-          <hr className="border-gray-100" />
+          <div className="h-px" style={{ backgroundColor: 'rgba(26,5,1,0.06)' }} />
 
           {/* Exam Config */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-2 gap-5">
             <div>
-              <label className="flex items-center gap-2 font-semibold text-sm mb-2" style={{ color: '#074F06' }}>
-                Exam Type
-              </label>
+              <label className="section-header">Exam Type</label>
               <select
-                className="w-full p-3 border-2 rounded-lg bg-white focus:border-green-600"
+                className="input-field"
                 value={examConfig.examType}
-                onChange={e => setExamConfig({ ...examConfig, examType: e.target.value })}
+                onChange={(e) => setExamConfig({ ...examConfig, examType: e.target.value })}
               >
                 <option value="UNTIMED">Untimed (Practice)</option>
                 <option value="TIMED">Timed (Duration)</option>
               </select>
             </div>
             <div>
-              <label className="flex items-center gap-2 font-semibold text-sm mb-2" style={{ color: '#074F06' }}>
-                <FiCheck /> Pass Threshold (Questions)
-              </label>
+              <label className="section-header">Pass Threshold (Questions)</label>
               <input
                 type="number"
                 min="1"
-                className="w-full p-3 border-2 rounded-lg focus:border-green-600"
+                className="input-field"
                 value={examConfig.passThreshold}
-                onChange={e => {
+                onChange={(e) => {
                   const val = parseInt(e.target.value) || 1;
                   setExamConfig({ ...examConfig, passThreshold: val >= 1 ? val : 1 });
                 }}
@@ -589,18 +725,18 @@ const GenerateTest = () => {
             </div>
           </div>
 
-          {/* Conditional Timed Config */}
-          {examConfig.examType === 'TIMED' && (
-            <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 flex items-center gap-4">
-              <FiClock className="text-blue-600" size={24} />
+          {examConfig.examType === "TIMED" && (
+            <div className="fade-in p-4 rounded-2xl flex items-center gap-4" style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd' }}>
+              <FiClock className="text-blue-600 flex-shrink-0" size={22} />
               <div className="flex-1">
-                <label className="font-semibold text-sm text-blue-800 block mb-1">Duration (Minutes)</label>
+                <label className="section-header text-blue-700">Duration (Minutes)</label>
                 <input
                   type="number"
                   min="1"
-                  className="w-full p-2 border rounded focus:border-blue-500"
+                  className="input-field"
+                  style={{ borderColor: '#93c5fd' }}
                   value={examConfig.durationMinutes}
-                  onChange={e => {
+                  onChange={(e) => {
                     const val = parseInt(e.target.value) || 1;
                     setExamConfig({ ...examConfig, durationMinutes: val >= 1 ? val : 1 });
                   }}
@@ -609,111 +745,90 @@ const GenerateTest = () => {
             </div>
           )}
 
-          {/* Submit */}
+          {/* Submit Button */}
           <button
-            onClick={AddTest}
-            disabled={loading}
-            className="w-full py-4 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all transform hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
-            style={{ backgroundColor: '#074F06' }}
+            onClick={isAI ? handleAISubmit : handleManualSubmit}
+            disabled={loading || (isAI && !aiSumValid)}
+            className="btn-submit"
+            style={{
+              backgroundColor: isAI ? '#7c3aed' : DARK,
+              color: isAI ? 'white' : GOLD,
+            }}
           >
             {loading ? (
               <>
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                Creating Test Sets from Question Bank...
+                <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full spin" />
+                {isAI ? "Generating with AI..." : "Creating Test Sets..."}
+              </>
+            ) : isAI ? (
+              <>
+                <FaBrain size={20} />
+                Generate AI Questions & Create {numberOfSets} Test Set{numberOfSets !== 1 ? "s" : ""}
               </>
             ) : (
               <>
-                <FiUpload size={24} />
-                {studentId ? 'Create Retest Sets' : 'Create Test Sets from Question Bank'}
+                <FiUpload size={20} />
+                {studentId ? "Create Retest Sets" : "Create Test Sets from Question Bank"}
               </>
             )}
           </button>
         </div>
+      </div>
 
-        {/* Format Error Modal */}
-        {showFormatModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-              <div className="p-6 rounded-t-2xl" style={{ background: 'linear-gradient(to right, #074F06, #16a34a)' }}>
+      {/* Format Error Modal */}
+      {showFormatModal && (
+        <div className="fixed inset-0 flex items-center justify-center z-50 p-4"
+          style={{ backgroundColor: 'rgba(26,5,1,0.6)', backdropFilter: 'blur(10px)' }}>
+          <div className="bounce-in w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl" style={{ backgroundColor: 'white' }}>
+            <div className="p-6" style={{ background: `linear-gradient(135deg, ${DARK}, #3d0c04)` }}>
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3 text-white">
-                  <FiActivity size={32} />
+                  <FiActivity size={24} style={{ color: GOLD }} />
                   <div>
-                    <h2 className="text-2xl font-bold">Invalid PDF Format</h2>
-                    <p className="text-green-100">Your PDF doesn't match the required format</p>
+                    <h2 className="font-black text-lg">Invalid PDF Format</h2>
+                    <p className="text-xs mt-0.5" style={{ color: 'rgba(255,255,255,0.5)' }}>Your PDF doesn't match the required format</p>
                   </div>
                 </div>
+                <button onClick={() => setShowFormatModal(false)} className="p-2 rounded-xl hover:bg-white/10 transition-all" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  <FiX size={18} />
+                </button>
               </div>
-
-              <div className="p-6 space-y-4">
-                <div className="bg-red-50 border-2 border-red-200 rounded-lg p-4">
-                  <h3 className="font-bold text-red-900 mb-2 flex items-center gap-2">
-                    <FiActivity className="text-red-600" />
-                    What went wrong?
-                  </h3>
-                  <p className="text-red-800 text-sm">
-                    We couldn't find any valid questions in your PDF. This usually means:
-                  </p>
-                  <ul className="list-disc list-inside mt-2 text-sm text-red-800 space-y-1">
-                    <li>The PDF format doesn't match our requirements</li>
-                    <li>The PDF is a scanned image (text must be selectable)</li>
-                    <li>Questions are not numbered correctly (must use 1., 2., 3...)</li>
-                    <li>Options don't start with A., B., C., D.</li>
-                    <li>Answer lines are missing or incorrectly formatted</li>
-                  </ul>
-                </div>
-
-                <div className="bg-green-50 border-2 border-green-200 rounded-lg p-4">
-                  <h3 className="font-bold text-green-900 mb-3 flex items-center gap-2">
-                    <FiCheck className="text-green-600" />
-                    Required Format:
-                  </h3>
-                  <div className="bg-white p-4 rounded-lg font-mono text-sm space-y-2 border border-green-300">
-                    <div><span className="text-green-600 font-bold">1.</span> <span className="text-gray-800">Your question text here?</span></div>
-                    <div className="ml-4"><span className="text-blue-600 font-bold">A.</span> <span className="text-gray-700">First option</span></div>
-                    <div className="ml-4"><span className="text-blue-600 font-bold">B.</span> <span className="text-gray-700">Second option</span></div>
-                    <div className="ml-4"><span className="text-blue-600 font-bold">C.</span> <span className="text-gray-700">Third option</span></div>
-                    <div className="ml-4"><span className="text-blue-600 font-bold">D.</span> <span className="text-gray-700">Fourth option</span></div>
-                    <div className="ml-4"><span className="text-purple-600 font-bold">Answer:</span> <span className="text-gray-800">A</span></div>
-                  </div>
-                </div>
-
-                <div className="bg-blue-50 border-2 border-blue-200 rounded-lg p-4">
-                  <h3 className="font-bold text-blue-900 mb-2">💡 Quick Tips:</h3>
-                  <ul className="list-disc list-inside text-sm text-blue-800 space-y-1">
-                    <li>Use a period (.) after question numbers and option letters</li>
-                    <li>Make sure text is selectable (not a scanned image)</li>
-                    <li>Each answer must be on its own line</li>
-                    <li>Leave blank lines between questions</li>
-                  </ul>
-                </div>
-
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => {
-                      setShowFormatModal(false);
-                      setShowFormatGuide(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="flex-1 px-6 py-3 text-white rounded-lg font-semibold transition-all flex items-center justify-center gap-2"
-                    style={{ backgroundColor: '#074F06' }}
-                    onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                    onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
-                  >
-                    <FiFileText />
-                    View Full Format Guide
-                  </button>
-                  <button
-                    onClick={() => setShowFormatModal(false)}
-                    className="px-6 py-3 bg-gray-200 text-gray-800 rounded-lg font-semibold hover:bg-gray-300 transition-all"
-                  >
-                    Close
-                  </button>
-                </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="p-4 rounded-xl" style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fca5a5' }}>
+                <h3 className="font-black text-sm text-red-900 mb-2">What went wrong?</h3>
+                <ul className="text-xs text-red-800 space-y-1.5">
+                  {["The PDF format doesn't match our requirements",
+                    "The PDF is a scanned image (text must be selectable)",
+                    "Questions are not numbered correctly (must use 1., 2., 3...)",
+                    "Options don't start with A., B., C., D.",
+                    "Answer lines are missing or incorrectly formatted"].map((item, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-red-500 font-black">•</span> {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => { setShowFormatModal(false); setShowFormatGuide(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                  className="flex-1 px-5 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:scale-105"
+                  style={{ backgroundColor: DARK, color: GOLD }}
+                >
+                  View Format Guide
+                </button>
+                <button
+                  onClick={() => setShowFormatModal(false)}
+                  className="px-5 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:bg-gray-100"
+                  style={{ backgroundColor: CREAM, color: DARK }}
+                >
+                  Close
+                </button>
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

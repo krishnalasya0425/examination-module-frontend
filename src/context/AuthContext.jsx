@@ -5,7 +5,7 @@ const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true); // ← ADD THIS
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -24,7 +24,7 @@ export function AuthProvider({ children }) {
     };
 
     setUser(savedUser);
-    setLoading(false); // ← FINISH LOADING
+    setLoading(false);
   }, []);
 
   const login = async (armyNo, password) => {
@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
 
     const userData = {
       id: res.data.id,
-      role: res.data.role,
+      role: res.data.role,       // SuperAdmin | Admin | Instructor | Examiner | User
       courseNo: res.data.courseNo,
       name: res.data.name,
       token: res.data.token,
@@ -43,10 +43,10 @@ export function AuthProvider({ children }) {
 
     localStorage.setItem("token", res.data.token);
     localStorage.setItem("role", res.data.role);
-    localStorage.setItem("courseNo", res.data.courseNo);
+    localStorage.setItem("courseNo", res.data.courseNo || "");
     localStorage.setItem("name", res.data.name);
     localStorage.setItem("id", res.data.id);
-    localStorage.setItem("armyNo", res.data.armyNo);
+    localStorage.setItem("armyNo", res.data.armyNo || "");
 
     return userData;
   };
@@ -56,8 +56,22 @@ export function AuthProvider({ children }) {
     localStorage.clear();
   };
 
+  /**
+   * Helper: check if current user has at least one of the given roles.
+   * Usage: hasRole(['Admin', 'SuperAdmin'])
+   */
+  const hasRole = (roles) => {
+    if (!user) return false;
+    return roles.includes(user.role);
+  };
+
+  /**
+   * Helper: check if current user is SuperAdmin or Admin (management roles).
+   */
+  const isManagement = () => hasRole(['SuperAdmin', 'Admin']);
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, loading, hasRole, isManagement }}>
       {children}
     </AuthContext.Provider>
   );

@@ -30,7 +30,7 @@ const testAPI = {
     getAllTests(id = null, role = null) {
         let url = `${API_BASE_URL}`;
 
-        if (role === "Student") {
+        if (role === "Student" || role === "User") {
             url += `/assigned?id=${id}`;
         }
         else if (id) {
@@ -62,7 +62,7 @@ const testAPI = {
 
     // Create a new test
     async addTest(title, ID, classId, individualStudentId = null, requestId = null) {
-       
+
         try {
             const response = await fetch(`${API_BASE_URL}`, {
                 method: "POST",
@@ -143,7 +143,7 @@ const testAPI = {
             const API_ROOT = API_BASE_URL.replace('/tests', '');
             const url = `${API_ROOT}/test-sets/generate-from-pdf/${testId}`;
 
-          
+
 
             const res = await fetch(url, {
                 method: "POST",
@@ -172,8 +172,6 @@ const testAPI = {
             const API_ROOT = API_BASE_URL.replace('/tests', '');
             const url = `${API_ROOT}/test-sets/generate-from-question-bank/${testId}`;
 
-        
-
             const res = await fetch(url, {
                 method: "POST",
                 body: formData
@@ -186,6 +184,81 @@ const testAPI = {
             return await res.json();
         } catch (error) {
             console.error('Error generating sets from question bank:', error);
+            throw error;
+        }
+    },
+
+    /**
+     * Generate AI-powered MCQs from the PDFs uploaded to a class.
+     * Calls POST /mcq/generate/:classId on the Node.js backend,
+     * which proxies the request to the Python FastAPI MCQ Generator.
+     *
+     * @param {number|string} classId - The class ID
+     * @param {object} options - Generation options
+     * @returns {Promise<{success, questions, total_generated, pdfs_used}>}
+     */
+    async generateAIMCQs(classId, options = {}) {
+        const {
+            num_questions = 6,
+            num_mcq = 3,
+            num_tf_true = 1,
+            num_tf_false = 1,
+            num_fitb = 1,
+            language = 'english',
+            difficulty = 'medium',
+        } = options;
+
+        const API_ROOT = API_BASE_URL.replace('/tests', '');
+        const token = localStorage.getItem('token');
+
+        const res = await fetch(`${API_ROOT}/mcq/generate/${classId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+                num_questions,
+                num_mcq,
+                num_tf_true,
+                num_tf_false,
+                num_fitb,
+                language,
+                difficulty,
+            }),
+            // Note: LLM generation is slow — no client-side timeout
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            throw new Error(data.message || `MCQ generation failed (${res.status})`);
+        }
+
+        return data; // { success, class_id, total_generated, questions, pdfs_used, ... }
+    },
+
+    /**
+     * Create test sets from AI-generated questions (no PDF required).
+     * Sends structured question objects directly to the backend.
+     */
+    async generateSetsFromAI(testId, payload) {
+        try {
+            const API_ROOT = API_BASE_URL.replace('/tests', '');
+            const token = localStorage.getItem('token');
+            const res = await fetch(`${API_ROOT}/test-sets/generate-from-ai/${testId}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Failed to create AI test sets');
+            return data;
+        } catch (error) {
+            console.error('Error generating AI sets:', error);
             throw error;
         }
     },

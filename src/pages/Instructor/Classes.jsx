@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { classAPI } from "../../entities/class";
 import { useNavigate } from "react-router-dom";
-import { FiEdit, FiTrash2, FiArrowRight, FiPlus, FiUsers, FiBook, FiFilter } from "react-icons/fi";
+import { FiEdit, FiTrash2, FiArrowRight, FiPlus, FiUsers, FiBook, FiFilter, FiX, FiCheck } from "react-icons/fi";
+import { FaChalkboardTeacher, FaUserGraduate } from "react-icons/fa";
 import Users from "../../entities/users";
 
 const Classes = () => {
@@ -9,6 +10,9 @@ const Classes = () => {
 
   const role = localStorage.getItem("role");
   const id = localStorage.getItem("id");
+  const isManagement = ["Admin", "SuperAdmin", "admin"].includes(role);
+  const isStudent = role === "User" || role === "Student";
+  const isInstructor = role === "Instructor";
 
   const [classes, setClasses] = useState([]);
   const [instructors, setInstructors] = useState([]);
@@ -20,39 +24,40 @@ const Classes = () => {
   const [editClassName, setEditClassName] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
 
-  // Admin-specific states for class creation
   const [adminClassName, setAdminClassName] = useState("");
-  const [adminInstructorId, setAdminInstructorId] = useState("");
+  const [adminInstructorIds, setAdminInstructorIds] = useState([]);
+
+  const [showManageInstructorsModal, setShowManageInstructorsModal] = useState(false);
+  const [selectedClassForInstructors, setSelectedClassForInstructors] = useState(null);
+  const [classInstructors, setClassInstructors] = useState([]);
+
+  const [mounted, setMounted] = useState(false);
+  const [hoveredCard, setHoveredCard] = useState(null);
 
   useEffect(() => {
+    setMounted(true);
     loadClasses();
   }, [selectedInstructorId]);
 
   const loadClasses = async () => {
     try {
       let data;
-
-      if (role === "admin") {
+      if (isManagement) {
         if (instructors.length === 0) {
           const inst = await Users.getByRole("Instructor");
-          // Filter out System Admin
           const filteredInst = inst.filter(i => i.name !== "System Admin");
           setInstructors(filteredInst);
         }
-
-        // Admin sees all classes or filtered by instructor
         if (selectedInstructorId) {
-          data = await classAPI.getAllClasses(selectedInstructorId, "admin");
+          data = await classAPI.getAllClasses(selectedInstructorId, role);
         } else {
-          data = await classAPI.getAllClasses(null, "admin");
+          data = await classAPI.getAllClasses(null, role);
         }
-      } else if (role === "Student") {
-        data = await classAPI.getAllClasses(id, "Student");
+      } else if (isStudent) {
+        data = await classAPI.getAllClasses(id, "User");
       } else {
-        // Instructor sees only their assigned classes
         data = await classAPI.getAllClasses(id, "Instructor");
       }
-
       setClasses(data);
     } catch (err) {
       console.error("Error loading classes", err);
@@ -94,180 +99,208 @@ const Classes = () => {
     setEditClassId(null);
   };
 
-  // Admin: Create class with instructor assignment
   const submitAddClass = async () => {
     if (!adminClassName.trim()) {
       alert("Please enter a class name");
       return;
     }
-
     try {
       const formData = new FormData();
       formData.append("class_name", adminClassName);
-      formData.append("created_by", id); // Admin's ID
-      if (adminInstructorId) {
-        formData.append("instructor_id", adminInstructorId);
+      formData.append("created_by", id);
+      if (adminInstructorIds.length > 0) {
+        formData.append("instructor_ids", JSON.stringify(adminInstructorIds));
       }
-
       await classAPI.adminAddClass(formData);
-
       alert("Class created successfully");
-
       setShowAddModal(false);
       setAdminClassName("");
-      setAdminInstructorId("");
-
+      setAdminInstructorIds([]);
       loadClasses();
     } catch (err) {
       console.error(err);
-      // Show the specific error message from backend
       alert(err.message || "Failed to create class");
     }
   };
 
+  const toggleInstructorSelection = (instructorId) => {
+    setAdminInstructorIds(prev => {
+      if (prev.includes(instructorId)) return prev.filter(id => id !== instructorId);
+      return [...prev, instructorId];
+    });
+  };
+
+  const openManageInstructorsModal = async (classItem) => {
+    setSelectedClassForInstructors(classItem);
+    try {
+      const instructors = await classAPI.getInstructorsInClass(classItem.id);
+      setClassInstructors(instructors.map(i => i.id));
+      setShowManageInstructorsModal(true);
+    } catch (err) {
+      console.error("Failed to fetch instructors:", err);
+      alert("Failed to load instructors");
+    }
+  };
+
+  const toggleClassInstructor = (instructorId) => {
+    setClassInstructors(prev => {
+      if (prev.includes(instructorId)) return prev.filter(id => id !== instructorId);
+      return [...prev, instructorId];
+    });
+  };
+
+  const saveClassInstructors = async () => {
+    try {
+      await classAPI.updateClassInstructors(selectedClassForInstructors.id, classInstructors, role);
+      alert("Instructors updated successfully");
+      setShowManageInstructorsModal(false);
+      setSelectedClassForInstructors(null);
+      setClassInstructors([]);
+      loadClasses();
+    } catch (err) {
+      console.error("Failed to update instructors:", err);
+      alert("Failed to update instructors");
+    }
+  };
+
+  const COLORS = [
+    'from-amber-800 to-yellow-700',
+    'from-yellow-700 to-amber-600',
+    'from-stone-700 to-amber-800',
+    'from-amber-900 to-yellow-800',
+    'from-yellow-800 to-amber-700',
+    'from-stone-800 to-amber-900',
+  ];
+
   return (
-    <div className="min-h-screen p-6">
+    <div className="min-h-screen p-6" style={{ backgroundColor: '#FAEEEB', fontFamily: "'Inter', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        .class-card { transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+        .class-card:hover { transform: translateY(-8px) scale(1.01); }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeInScale { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+        @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
+        @keyframes pulseGold { 0%, 100% { box-shadow: 0 0 0 0 rgba(212,175,55,0.4); } 50% { box-shadow: 0 0 0 10px rgba(212,175,55,0); } }
+        @keyframes rotateIn { from { opacity: 0; transform: rotate(-5deg) scale(0.9); } to { opacity: 1; transform: rotate(0) scale(1); } }
+        @keyframes glowPulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+        .slide-up { animation: slideUp 0.5s ease-out forwards; }
+        .fade-scale { animation: fadeInScale 0.4s ease-out forwards; }
+        .rotate-in { animation: rotateIn 0.4s ease-out forwards; }
+        .gold-shimmer { background: linear-gradient(90deg, #D4AF37, #F7E98E, #D4AF37); background-size: 200% auto; animation: shimmer 3s linear infinite; -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .glow-gold { animation: pulseGold 2s infinite; }
+        .modal-overlay { animation: fadeInScale 0.25s ease-out; }
+        .btn-primary { background: #1A0501; color: white; transition: all 0.3s ease; }
+        .btn-primary:hover { background: #2d0a02; transform: scale(1.04); box-shadow: 0 8px 25px rgba(26,5,1,0.4); }
+        .btn-gold { background: #D4AF37; color: #1A0501; transition: all 0.3s ease; }
+        .btn-gold:hover { background: #c9a52e; transform: scale(1.04); box-shadow: 0 8px 25px rgba(212,175,55,0.4); }
+        .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.15em; padding: 3px 10px; border-radius: 999px; }
+        .sidebar-stat { transition: all 0.3s ease; }
+        .sidebar-stat:hover { transform: translateX(4px); }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: rgba(26,5,1,0.2); border-radius: 10px; }
+        .input-dark { background: #FAEEEB; border: 2px solid rgba(26,5,1,0.1); color: #1A0501; transition: all 0.3s ease; }
+        .input-dark:focus { border-color: #D4AF37; box-shadow: 0 0 0 3px rgba(212,175,55,0.15); outline: none; }
+        .card-number { font-feature-settings: 'tnum'; }
+      `}</style>
+
       <div className="max-w-7xl mx-auto">
 
-        {/* Header Section */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between mb-6">
+        {/* ── Header ── */}
+        <div className="mb-10 slide-up" style={{ animationDelay: '0ms' }}>
+          <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-4xl font-bold mb-2" style={{ color: '#074F06' }}>
-                Class Management
+              <p className="text-xs font-black uppercase tracking-[0.25em] mb-2" style={{ color: 'rgba(26,5,1,0.35)' }}>
+                {isManagement ? 'Management Console' : isInstructor ? 'Your Classes' : 'Enrolled Classes'}
+              </p>
+              <h1 className="text-4xl font-black tracking-tighter" style={{ color: '#1A0501' }}>
+                Class Registry
               </h1>
-              <p className="text-gray-600">
-                {role === "admin" ? "Manage all classes across instructors" :
-                  role === "Instructor" ? "View your assigned classes" :
-                    "View your enrolled classes"}
+              <p className="text-sm mt-1 font-medium" style={{ color: 'rgba(26,5,1,0.45)' }}>
+                {isManagement ? "Manage all classes across instructors" :
+                  isInstructor ? "View your assigned classes" : "View your enrolled classes"}
               </p>
             </div>
 
-            {/* Add Class Button - Instructor and Admin */}
-            {role === "admin" && (
+            {isManagement && (
               <button
                 onClick={() => setShowAddModal(true)}
-                className="flex items-center gap-2 px-6 py-3 text-white rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all transform hover:scale-105"
-                style={{ backgroundColor: '#074F06' }}
-                onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
+                className="btn-gold flex items-center gap-2 px-6 py-3 rounded-2xl font-black text-sm shadow-lg glow-gold"
               >
-                <FiPlus size={20} />
-                Add New Class
+                <FiPlus size={18} />
+                New Class
               </button>
             )}
           </div>
-
-          {/* Remove Add Class button for Instructors */}
-          {/* Instructors can no longer create classes */}
-          {/* Stats Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <div className="p-4 rounded-xl shadow-md" style={{ backgroundColor: '#D5F2D5' }}>
-              <div className="flex items-center gap-3">
-                <div className="p-3 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-                  <FiBook className="text-white" size={24} />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Total Classes</p>
-                  <p className="text-2xl font-bold" style={{ color: '#074F06' }}>{classes.length}</p>
-                </div>
-              </div>
-            </div>
-
-            {role === "admin" && (
-              <div className="p-4 rounded-xl shadow-md" style={{ backgroundColor: '#D5F2D5' }}>
-                <div className="flex items-center gap-3">
-                  <div className="p-3 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-                    <FiUsers className="text-white" size={24} />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Instructors</p>
-                    <p className="text-2xl font-bold" style={{ color: '#074F06' }}>{instructors.length}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Filter Section - Admin Only */}
-          {role === "admin" && (
-            <div
-              className="p-6 rounded-xl shadow-lg border"
-              style={{
-                backgroundColor: 'rgba(213, 242, 213, 0.8)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                borderColor: 'rgba(7, 79, 6, 0.2)',
-                boxShadow: '0 8px 24px rgba(7, 79, 6, 0.15)'
-              }}
-            >
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-                    <FiFilter className="text-white" size={18} />
-                  </div>
-                  <div>
-                    <label className="font-bold text-base" style={{ color: '#074F06' }}>
-                      Filter by Instructor
-                    </label>
-                    <p className="text-xs text-gray-600 mt-0.5">
-                      View classes by specific instructor
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex-1 md:max-w-sm">
-                  <select
-                    className="w-full px-4 py-3 border-2 rounded-lg outline-none transition-all bg-white font-medium shadow-sm"
-                    style={{
-                      borderColor: '#074F06',
-                      color: '#074F06'
-                    }}
-                    value={selectedInstructorId}
-                    onChange={(e) => setSelectedInstructorId(e.target.value)}
-                    onFocus={(e) => {
-                      e.target.style.boxShadow = '0 0 0 3px rgba(7, 79, 6, 0.1)';
-                      e.target.style.borderColor = '#053d05';
-                    }}
-                    onBlur={(e) => {
-                      e.target.style.boxShadow = 'none';
-                      e.target.style.borderColor = '#074F06';
-                    }}
-                  >
-                    <option value="" style={{ backgroundColor: 'white', color: '#074F06' }}>
-                      All Instructors ({instructors.length})
-                    </option>
-                    {instructors.map((i) => (
-                      <option key={i.id} value={i.id} style={{ backgroundColor: 'white', color: '#074F06' }}>
-                        {i.name}
-                      </option>
-                    ))}
-                  </select>
-                  <style>{`
-                    select option:checked {
-                      background-color: #074F06 !important;
-                      color: white !important;
-                    }
-                    select:focus option:checked {
-                      background-color: #074F06 !important;
-                      color: white !important;
-                    }
-                  `}</style>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Classes Grid */}
-        {classes.length === 0 ? (
-          <div className="text-center py-16">
-            <div className="inline-block p-6 rounded-full mb-4" style={{ backgroundColor: '#D5F2D5' }}>
-              <FiBook size={48} style={{ color: '#074F06' }} />
+        {/* ── Stats Row ── */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+          {[
+            { label: 'Total Classes', value: classes.length, icon: <FiBook size={20} />, delay: 50 },
+            ...(isManagement ? [{ label: 'Instructors', value: instructors.length, icon: <FaChalkboardTeacher size={20} />, delay: 100 }] : []),
+            { label: isStudent ? 'Enrolled' : 'Active', value: classes.length, icon: <FaUserGraduate size={20} />, delay: 150 },
+          ].map((stat, i) => (
+            <div
+              key={i}
+              className="slide-up rounded-2xl p-5 border sidebar-stat"
+              style={{
+                backgroundColor: 'white',
+                borderColor: 'rgba(26,5,1,0.06)',
+                animationDelay: `${stat.delay}ms`,
+                boxShadow: '0 2px 20px rgba(26,5,1,0.05)'
+              }}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="p-2.5 rounded-xl" style={{ backgroundColor: '#1A0501', color: '#D4AF37' }}>
+                  {stat.icon}
+                </div>
+              </div>
+              <p className="text-3xl font-black card-number" style={{ color: '#1A0501' }}>{stat.value}</p>
+              <p className="text-[9px] font-black uppercase tracking-[0.2em] mt-1" style={{ color: 'rgba(26,5,1,0.35)' }}>{stat.label}</p>
             </div>
-            <h3 className="text-xl font-semibold text-gray-700 mb-2">No Classes Found</h3>
-            <p className="text-gray-500">
-              {role === "Instructor" ? "No classes assigned to you yet" : "No classes available yet"}
+          ))}
+        </div>
+
+        {/* ── Instructor Filter (Admin Only) ── */}
+        {isManagement && (
+          <div className="slide-up mb-8" style={{ animationDelay: '200ms' }}>
+            <div className="rounded-2xl p-5 border" style={{ backgroundColor: 'white', borderColor: 'rgba(26,5,1,0.06)', boxShadow: '0 2px 20px rgba(26,5,1,0.05)' }}>
+              <div className="flex flex-col md:flex-row md:items-center gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-xl" style={{ backgroundColor: '#1A0501' }}>
+                    <FiFilter className="text-yellow-400" size={16} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-[0.15em]" style={{ color: '#1A0501' }}>Filter by Instructor</p>
+                    <p className="text-[9px] mt-0.5" style={{ color: 'rgba(26,5,1,0.4)' }}>View classes by specific instructor</p>
+                  </div>
+                </div>
+                <div className="flex-1 md:max-w-sm">
+                  <select
+                    className="input-dark w-full px-4 py-3 rounded-xl font-bold text-sm"
+                    value={selectedInstructorId}
+                    onChange={(e) => setSelectedInstructorId(e.target.value)}
+                  >
+                    <option value="">All Instructors ({instructors.length})</option>
+                    {instructors.map((i) => (
+                      <option key={i.id} value={i.id}>{i.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Classes Grid ── */}
+        {classes.length === 0 ? (
+          <div className="slide-up text-center py-24" style={{ animationDelay: '300ms' }}>
+            <div className="inline-flex p-8 rounded-3xl mb-6" style={{ backgroundColor: '#1A0501' }}>
+              <FiBook size={56} style={{ color: '#D4AF37' }} />
+            </div>
+            <h3 className="text-xl font-black mb-2" style={{ color: '#1A0501' }}>No Classes Found</h3>
+            <p className="text-sm" style={{ color: 'rgba(26,5,1,0.4)' }}>
+              {!isStudent && !isManagement ? "No classes assigned to you yet" : "No classes available yet"}
             </p>
           </div>
         ) : (
@@ -275,109 +308,123 @@ const Classes = () => {
             {classes.map((cls, idx) => (
               <div
                 key={cls.id}
-                className="group rounded-xl shadow-lg hover:shadow-2xl transition-all duration-300 overflow-hidden border"
+                className="class-card slide-up rounded-2xl overflow-hidden cursor-pointer"
                 style={{
-                  backgroundColor: 'rgba(213, 242, 213, 0.7)',
-                  backdropFilter: 'blur(10px)',
-                  WebkitBackdropFilter: 'blur(10px)',
-                  borderColor: 'rgba(7, 79, 6, 0.2)',
-                  boxShadow: '0 8px 32px 0 rgba(7, 79, 6, 0.1)'
+                  animationDelay: `${300 + idx * 60}ms`,
+                  backgroundColor: 'white',
+                  border: '2px solid rgba(26,5,1,0.06)',
+                  boxShadow: hoveredCard === cls.id
+                    ? '0 20px 60px rgba(26,5,1,0.15), 0 0 0 2px rgba(212,175,55,0.3)'
+                    : '0 4px 20px rgba(26,5,1,0.06)',
                 }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = '#074F06';
-                  e.currentTarget.style.transform = 'translateY(-4px)';
-                  e.currentTarget.style.backgroundColor = 'rgba(213, 242, 213, 0.9)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'rgba(7, 79, 6, 0.2)';
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.backgroundColor = 'rgba(213, 242, 213, 0.7)';
-                }}
+                onMouseEnter={() => setHoveredCard(cls.id)}
+                onMouseLeave={() => setHoveredCard(null)}
               >
-                {/* Card Header */}
-                <div className="p-6 pb-4">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-lg flex items-center justify-center text-white font-bold text-lg"
-                        style={{ backgroundColor: '#074F06' }}>
-                        {idx + 1}
-                      </div>
-                      <div className="flex-1">
-                        {editMode && editClassId === cls.id ? (
-                          <input
-                            value={editClassName}
-                            onChange={(e) => setEditClassName(e.target.value)}
-                            className="w-full px-3 py-2 border-2 rounded-lg outline-none"
-                            style={{ borderColor: '#074F06' }}
-                            autoFocus
-                          />
-                        ) : (
-                          <h3 className="text-xl font-bold text-gray-800 group-hover:text-opacity-90 transition-colors">
-                            {cls.class_name}
-                          </h3>
-                        )}
-                      </div>
+                {/* Card Top Accent */}
+                <div
+                  className="h-2 w-full"
+                  style={{
+                    background: hoveredCard === cls.id
+                      ? 'linear-gradient(90deg, #D4AF37, #F7E98E, #D4AF37)'
+                      : '#1A0501'
+                  }}
+                />
+
+                <div className="p-6">
+                  {/* Number + Name */}
+                  <div className="flex items-start gap-4 mb-5">
+                    <div
+                      className="w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black flex-shrink-0 transition-all duration-300"
+                      style={{
+                        backgroundColor: hoveredCard === cls.id ? '#D4AF37' : '#1A0501',
+                        color: hoveredCard === cls.id ? '#1A0501' : '#D4AF37',
+                      }}
+                    >
+                      {idx + 1}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      {editMode && editClassId === cls.id ? (
+                        <input
+                          value={editClassName}
+                          onChange={(e) => setEditClassName(e.target.value)}
+                          className="input-dark w-full px-3 py-2 rounded-xl font-bold text-sm"
+                          autoFocus
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      ) : (
+                        <h3 className="text-lg font-black tracking-tight leading-tight" style={{ color: '#1A0501' }}>
+                          {cls.class_name}
+                        </h3>
+                      )}
+                      <p className="text-[9px] font-black uppercase tracking-[0.15em] mt-1" style={{ color: 'rgba(26,5,1,0.3)' }}>
+                        Protocol ID: {cls.id}
+                      </p>
                     </div>
                   </div>
 
+                  {/* Instructor Section (Admin) */}
+                  {isManagement && (
+                    <div className="mb-5 p-3 rounded-xl" style={{ backgroundColor: '#FAEEEB' }}>
+                      <p className="text-[8px] font-black uppercase tracking-[0.15em] mb-1" style={{ color: 'rgba(26,5,1,0.4)' }}>Assigned Staff</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold truncate" style={{ color: '#1A0501' }}>
+                          {cls.instructor_names || 'Unassigned'}
+                        </p>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); openManageInstructorsModal(cls); }}
+                          className="flex-shrink-0 px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all hover:scale-105"
+                          style={{ backgroundColor: '#1A0501', color: '#D4AF37' }}
+                        >
+                          Manage
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                </div>
-
-                {/* Card Actions */}
-                <div className="px-6 pb-6">
+                  {/* Action Buttons */}
                   <div className="flex items-center gap-2">
-                    {/* View/Open Button */}
                     <button
                       onClick={() => navigate(`/${cls.id}/docs`)}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-3 text-white rounded-lg font-medium transition-all transform hover:scale-105"
-                      style={{ backgroundColor: '#074F06' }}
-                      onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                      onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
+                      className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:scale-105 hover:shadow-lg"
+                      style={{ backgroundColor: '#1A0501', color: '#D4AF37' }}
                     >
-                      <span>Open Class</span>
-                      <FiArrowRight size={18} />
+                      Open Class <FiArrowRight size={14} />
                     </button>
 
-                    {/* Edit/Update Button - Admin Only */}
-                    {role === "admin" && (
+                    {isManagement && (
                       <>
                         {editMode && editClassId === cls.id ? (
                           <div className="flex gap-2">
                             <button
-                              onClick={handleUpdate}
-                              className="p-3 rounded-lg text-white transition-all"
-                              style={{ backgroundColor: '#074F06' }}
-                              title="Save"
+                              onClick={(e) => { e.stopPropagation(); handleUpdate(); }}
+                              className="p-3 rounded-xl transition-all hover:scale-110"
+                              style={{ backgroundColor: '#D4AF37', color: '#1A0501' }}
                             >
-                              <FiPlus size={18} className="rotate-45" />
+                              <FiCheck size={16} />
                             </button>
                             <button
-                              onClick={cancelEdit}
-                              className="p-3 bg-gray-400 rounded-lg text-white transition-all hover:bg-gray-500"
-                              title="Cancel"
+                              onClick={(e) => { e.stopPropagation(); cancelEdit(); }}
+                              className="p-3 rounded-xl bg-gray-100 text-gray-600 transition-all hover:scale-110 hover:bg-gray-200"
                             >
-                              ✕
+                              <FiX size={16} />
                             </button>
                           </div>
                         ) : (
-                          <>
+                          <div className="flex gap-2">
                             <button
-                              onClick={() => handleEdit(cls.id, cls.class_name)}
-                              className="p-3 rounded-lg transition-all hover:bg-white"
-                              style={{ color: '#074F06' }}
-                              title="Edit"
+                              onClick={(e) => { e.stopPropagation(); handleEdit(cls.id, cls.class_name); }}
+                              className="p-3 rounded-xl transition-all hover:scale-110"
+                              style={{ backgroundColor: '#FAEEEB', color: '#1A0501' }}
                             >
-                              <FiEdit size={18} />
+                              <FiEdit size={16} />
                             </button>
-
                             <button
-                              onClick={() => handleDelete(cls.id)}
-                              className="p-3 text-red-600 rounded-lg transition-all hover:bg-white"
-                              title="Delete"
+                              onClick={(e) => { e.stopPropagation(); handleDelete(cls.id); }}
+                              className="p-3 rounded-xl bg-red-50 text-red-500 transition-all hover:scale-110 hover:bg-red-500 hover:text-white"
                             >
-                              <FiTrash2 size={18} />
+                              <FiTrash2 size={16} />
                             </button>
-                          </>
+                          </div>
                         )}
                       </>
                     )}
@@ -389,81 +436,156 @@ const Classes = () => {
         )}
       </div>
 
-      {/* Add Class Modal - Different for Admin vs Instructor */}
+      {/* ── Add Class Modal ── */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="rounded-xl shadow-2xl w-full max-w-md animate-fadeIn" style={{ backgroundColor: '#D5F2D5' }}>
-            <div className="p-6">
-              <h3 className="text-2xl font-bold mb-4" style={{ color: '#074F06' }}>
-                {role === "admin" ? "Add New Class" : "Create New Class"}
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(26,5,1,0.5)', backdropFilter: 'blur(8px)' }}>
+          <div className="modal-overlay w-full max-w-md rounded-3xl overflow-hidden shadow-2xl" style={{ backgroundColor: 'white' }}>
+            <div className="p-2" style={{ background: 'linear-gradient(135deg, #1A0501, #3d0c04)' }}>
+              <div className="p-6">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h3 className="text-xl font-black text-white uppercase tracking-tight">
+                      {isManagement ? "Registry Entry" : "Create Class"}
+                    </h3>
+                    <p className="text-xs font-bold mt-1" style={{ color: 'rgba(255,255,255,0.4)' }}>
+                      {isManagement ? "Add new training class" : "Create a new class"}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => { setShowAddModal(false); setAddClassName(""); setAdminClassName(""); setAdminInstructorIds([]); }}
+                    className="p-2 rounded-xl hover:bg-white/10 transition-all text-white/60 hover:text-white"
+                  >
+                    <FiX size={20} />
+                  </button>
+                </div>
+              </div>
+            </div>
 
-              {/* Class Name Input */}
-              <div className="mb-4">
-                <label className="block text-sm font-semibold mb-2 text-gray-700">
-                  Class Name
+            <div className="p-6 space-y-5">
+              <div>
+                <label className="text-[9px] font-black uppercase tracking-[0.2em] mb-2 block" style={{ color: 'rgba(26,5,1,0.5)' }}>
+                  Class Name *
                 </label>
                 <input
                   type="text"
-                  value={role === "admin" ? adminClassName : addClassName}
-                  onChange={(e) => role === "admin" ? setAdminClassName(e.target.value) : setAddClassName(e.target.value)}
-                  placeholder="Enter class name..."
-                  className="w-full px-4 py-3 border-2 rounded-lg outline-none transition-all"
-                  style={{ borderColor: '#074F06' }}
-                  onFocus={(e) => e.target.style.boxShadow = '0 0 0 3px rgba(7, 79, 6, 0.1)'}
-                  onBlur={(e) => e.target.style.boxShadow = 'none'}
+                  value={isManagement ? adminClassName : addClassName}
+                  onChange={(e) => isManagement ? setAdminClassName(e.target.value) : setAddClassName(e.target.value)}
+                  placeholder="e.g. Map Reading Alpha-23"
+                  className="input-dark w-full px-4 py-3.5 rounded-xl font-bold text-sm"
                   autoFocus
                 />
               </div>
 
-              {/* Instructor Selection - Admin Only */}
-              {role === "admin" && (
-                <div className="mb-6">
-                  <label className="block text-sm font-semibold mb-2 text-gray-700">
-                    Assign to Instructor (Optional)
+              {isManagement && (
+                <div>
+                  <label className="text-[9px] font-black uppercase tracking-[0.2em] mb-2 block" style={{ color: 'rgba(26,5,1,0.5)' }}>
+                    Assign Instructors (Optional)
                   </label>
-                  <select
-                    className="w-full px-4 py-3 border-2 rounded-lg outline-none transition-all bg-white"
-                    style={{ borderColor: '#074F06', color: '#074F06' }}
-                    value={adminInstructorId}
-                    onChange={(e) => setAdminInstructorId(e.target.value)}
-                    onFocus={(e) => e.target.style.boxShadow = '0 0 0 3px rgba(7, 79, 6, 0.1)'}
-                    onBlur={(e) => e.target.style.boxShadow = 'none'}
-                  >
-                    <option value="">No Instructor (Unassigned)</option>
-                    {instructors.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-gray-500 mt-1">
-                    You can assign an instructor later if needed
-                  </p>
+                  <div className="max-h-48 overflow-y-auto p-3 rounded-xl space-y-2" style={{ backgroundColor: '#FAEEEB' }}>
+                    {instructors.length === 0 ? (
+                      <p className="text-xs text-gray-400 py-3 text-center">No instructors available</p>
+                    ) : (
+                      instructors.map((instructor) => (
+                        <label key={instructor.id} className="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-white/60 transition-all">
+                          <input
+                            type="checkbox"
+                            checked={adminInstructorIds.includes(instructor.id)}
+                            onChange={() => toggleInstructorSelection(instructor.id)}
+                            className="w-4 h-4 rounded cursor-pointer"
+                            style={{ accentColor: '#1A0501' }}
+                          />
+                          <span className="text-xs font-bold" style={{ color: '#1A0501' }}>{instructor.name}</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
                 </div>
               )}
 
-              <div className="flex gap-3">
+              <div className="flex gap-3 pt-2">
                 <button
-                  onClick={() => {
-                    setShowAddModal(false);
-                    setAddClassName("");
-                    setAdminClassName("");
-                    setAdminInstructorId("");
-                  }}
-                  className="flex-1 px-4 py-3 bg-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-400 transition-all"
+                  onClick={() => { setShowAddModal(false); setAddClassName(""); setAdminClassName(""); setAdminInstructorIds([]); }}
+                  className="flex-1 px-4 py-3.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:bg-gray-100"
+                  style={{ backgroundColor: '#FAEEEB', color: '#1A0501' }}
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={role === "admin" ? submitAddClass : handleAdd}
-                  disabled={role === "admin" ? !adminClassName.trim() : !addClassName.trim()}
-                  className="flex-1 px-4 py-3 text-white rounded-lg font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ backgroundColor: '#074F06' }}
-                  onMouseEnter={(e) => !e.target.disabled && (e.target.style.backgroundColor = '#053d05')}
-                  onMouseLeave={(e) => !e.target.disabled && (e.target.style.backgroundColor = '#074F06')}
+                  onClick={isManagement ? submitAddClass : handleAdd}
+                  disabled={isManagement ? !adminClassName.trim() : !addClassName.trim()}
+                  className="flex-1 px-4 py-3.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: '#D4AF37', color: '#1A0501' }}
                 >
-                  {role === "admin" ? "Add Class" : "Create Class"}
+                  {isManagement ? "Add Class" : "Create Class"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Manage Instructors Modal ── */}
+      {showManageInstructorsModal && selectedClassForInstructors && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(26,5,1,0.5)', backdropFilter: 'blur(8px)' }}>
+          <div className="modal-overlay w-full max-w-md rounded-3xl overflow-hidden shadow-2xl" style={{ backgroundColor: 'white' }}>
+            <div className="p-2" style={{ background: 'linear-gradient(135deg, #1A0501, #3d0c04)' }}>
+              <div className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xl font-black text-white uppercase tracking-tight">Faculty Management</h3>
+                    <p className="text-xs font-bold mt-1" style={{ color: 'rgba(255,255,255,0.4)' }}>
+                      {selectedClassForInstructors.class_name}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => { setShowManageInstructorsModal(false); setSelectedClassForInstructors(null); setClassInstructors([]); }}
+                    className="p-2 rounded-xl hover:bg-white/10 transition-all text-white/60 hover:text-white"
+                  >
+                    <FiX size={20} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div>
+                <label className="text-[9px] font-black uppercase tracking-[0.2em] mb-2 block" style={{ color: 'rgba(26,5,1,0.5)' }}>
+                  Select Instructors — {classInstructors.length} selected
+                </label>
+                <div className="max-h-64 overflow-y-auto p-3 rounded-xl space-y-2" style={{ backgroundColor: '#FAEEEB' }}>
+                  {instructors.length === 0 ? (
+                    <p className="text-xs text-gray-400 py-3 text-center">No instructors available</p>
+                  ) : (
+                    instructors.map((instructor) => (
+                      <label key={instructor.id} className="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-white/60 transition-all">
+                        <input
+                          type="checkbox"
+                          checked={classInstructors.includes(instructor.id)}
+                          onChange={() => toggleClassInstructor(instructor.id)}
+                          className="w-4 h-4 cursor-pointer"
+                          style={{ accentColor: '#1A0501' }}
+                        />
+                        <span className="text-xs font-bold" style={{ color: '#1A0501' }}>{instructor.name}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => { setShowManageInstructorsModal(false); setSelectedClassForInstructors(null); setClassInstructors([]); }}
+                  className="flex-1 px-4 py-3.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all"
+                  style={{ backgroundColor: '#FAEEEB', color: '#1A0501' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={saveClassInstructors}
+                  className="flex-1 px-4 py-3.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all hover:scale-105"
+                  style={{ backgroundColor: '#D4AF37', color: '#1A0501' }}
+                >
+                  Save Changes
                 </button>
               </div>
             </div>

@@ -1,27 +1,20 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { classAPI } from "../entities/class";
 import testAPI from "../entities/test";
 import { useNavigate } from "react-router-dom";
+import { motion, useScroll, useTransform, AnimatePresence, useSpring } from "framer-motion";
 import {
-  FiBook,
-  FiClipboard,
-  FiArrowRight,
-  FiClock,
-  FiCheckCircle,
-  FiAlertCircle,
-  FiUsers,
-  FiFileText,
-  FiDownload,
-  FiEye,
+  FiBook, FiClipboard, FiArrowRight, FiClock, FiCheckCircle,
+  FiAlertCircle, FiFileText, FiDownload, FiEye, FiRefreshCcw,
+  FiLogOut, FiChevronDown, FiActivity, FiStar,
 } from "react-icons/fi";
-import { FaGraduationCap, FaPencilAlt, FaBook, FaImage, FaVideo } from "react-icons/fa";
 import progressAPI from "../entities/progress";
-import ProgressBar from "../components/ProgressBar";
 import retestAPI from "../entities/retest";
-import { FiRefreshCcw } from "react-icons/fi";
+import { useAuth } from "../context/AuthContext";
 
 export default function StudentDashboard() {
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [classes, setClasses] = useState([]);
   const [classesProgress, setClassesProgress] = useState([]);
   const [tests, setTests] = useState([]);
@@ -29,513 +22,410 @@ export default function StudentDashboard() {
   const [loading, setLoading] = useState(true);
   const [retestRequests, setRetestRequests] = useState([]);
   const [requestingId, setRequestingId] = useState(null);
+  const [navSolid, setNavSolid] = useState(false);
   const studentId = localStorage.getItem("id");
   const studentName = localStorage.getItem("name");
+  const userRole = localStorage.getItem("role") || "User";
+
+  const containerRef = useRef(null);
+  const heroRef = useRef(null);
+  const classesRef = useRef(null);
+  const testsRef = useRef(null);
+
+  const { scrollY } = useScroll({ container: containerRef });
+  const heroY = useTransform(scrollY, [0, 500], [0, 200]);
+  const heroOp = useTransform(scrollY, [0, 400], [1, 0]);
+  const heroScale = useTransform(scrollY, [0, 400], [1, 0.9]);
+
+  useEffect(() => { loadData(); }, []);
 
   useEffect(() => {
-    loadDashboardData();
+    const el = containerRef.current;
+    if (!el) return;
+    const onScroll = () => setNavSolid(el.scrollTop > 80);
+    el.addEventListener("scroll", onScroll);
+    return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  const loadDashboardData = async () => {
+  const loadData = async () => {
     try {
       setLoading(true);
-      // Fetch assigned classes for student
-      const classesData = await classAPI.getAllClasses(studentId, "Student");
-      setClasses(classesData || []);
-
-      // Fetch progress for those classes
-      const progressRes = await progressAPI.getStudentAllClassesProgress(studentId);
-      if (progressRes.data.success) {
-        setClassesProgress(progressRes.data.data);
-      }
-
-      // Fetch available tests for student
-      const testsData = await testAPI.getAllTests(studentId, "Student");
-
-      // Fetch retest requests
-      const retestRes = await retestAPI.getStudentRequests(studentId);
-      setRetestRequests(retestRes.data || []);
-
-      // Transform the data to match the UI requirements
-      const transformedTests = (testsData || []).map(test => ({
-        id: test.id,
-        test_set_id: test.test_set_id,
-        test_id: test.test_id,
-        title: test.title || test.test_title,
-        status: test.score !== null ? "completed" : "available",
-        score: test.score !== null ? test.score : null,
-        total_questions: test.total_questions || 0,
-        exam_type: test.exam_type,
-        duration: test.duration_minutes,
-        start_time: test.start_time,
-        end_time: test.end_time,
-        class_id: test.class_id,
-        submitted_at: test.submitted_at
-      }));
-
-      setTests(transformedTests);
-    } catch (err) {
-      console.error("Error loading dashboard:", err);
-      setTests([]);
-    } finally {
-      setLoading(false);
-    }
+      const cd = await classAPI.getAllClasses(studentId, userRole);
+      setClasses(cd || []);
+      const pr = await progressAPI.getStudentAllClassesProgress(studentId);
+      if (pr.data.success) setClassesProgress(pr.data.data);
+      const td = await testAPI.getAllTests(studentId, userRole);
+      const rr = await retestAPI.getStudentRequests(studentId);
+      setRetestRequests(rr.data || []);
+      setTests((td || []).map(t => ({
+        id: t.id, test_set_id: t.test_set_id, test_id: t.test_id,
+        title: t.title || t.test_title,
+        status: t.score !== null ? "completed" : "available",
+        score: t.score, total_questions: t.total_questions || 0,
+        exam_type: t.exam_type, duration: t.duration_minutes,
+        class_id: t.class_id, submitted_at: t.submitted_at,
+      })));
+    } catch (e) { console.error(e); setTests([]); }
+    finally { setLoading(false); }
   };
 
-  const handleClassClick = (classId) => {
-    navigate(`/${classId}/docs`);
+  const goClass = (id) => navigate(`/${id}/docs`);
+  const goTest = (id, tsid, st) => {
+    if (st === "available" || st === "in-progress") navigate(`/${tsid || id}/questions`);
   };
-
-  const handleTestClick = (testId, testSetId, status) => {
-    if (status === "available" || status === "in-progress") {
-      navigate(`/${testSetId || testId}/questions`);
-    }
-  };
-
-  const handleRetestRequest = async (test) => {
+  const handleRetest = async (test) => {
     try {
       setRequestingId(test.id);
-
-      const response = await retestAPI.requestRetest({
-        student_id: studentId,
-        class_id: test.class_id,
-        test_id: test.test_id,
-        score: test.score,
-        total_questions: test.total_questions,
-        attempted_at: test.submitted_at
-      });
-
-      // Refresh dashboard data to show the new request
-      await loadDashboardData();
-
-      alert("✅ Retest request submitted successfully! Your instructor will review it soon.");
-    } catch (err) {
-      console.error("Retest request failed:", err);
-      const errorMessage = err.response?.data?.message || err.message || "Failed to submit retest request";
-      alert(`❌ ${errorMessage}`);
-    } finally {
-      setRequestingId(null);
-    }
+      await retestAPI.requestRetest({ student_id: studentId, class_id: test.class_id, test_id: test.test_id, score: test.score, total_questions: test.total_questions, attempted_at: test.submitted_at });
+      await loadData();
+      alert("✅ Retest request submitted!");
+    } catch (e) { alert(`❌ ${e.response?.data?.message || "Failed"}`); }
+    finally { setRequestingId(null); }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 mx-auto mb-4" style={{ borderColor: '#074F06' }}></div>
-          <p className="text-gray-600">Loading your dashboard...</p>
-        </div>
+  const scrollTo = (ref) => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const done = tests.filter(t => t.status === "completed");
+  const open = tests.filter(t => t.status !== "completed");
+  const avg = done.length ? Math.round(done.reduce((a, t) => a + (t.score / t.total_questions) * 100, 0) / done.length) : 0;
+  const filtered = tests.filter(t => filter === "completed" ? t.status === "completed" : filter === "unattempted" ? t.status !== "completed" : true);
+
+  if (loading) return (
+    <div style={{ height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#1A0501" }}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        @keyframes sp{to{transform:rotate(360deg)}}`}</style>
+      <div style={{ textAlign: "center" }}>
+        <div style={{ width: 36, height: 36, margin: "0 auto 14px", borderRadius: "50%", border: "2.5px solid rgba(255,255,255,.15)", borderTopColor: "#fff", animation: "sp .7s linear infinite" }} />
+        <p style={{ fontSize: 13, color: "rgba(255,255,255,.5)", fontFamily: "Inter,sans-serif" }}>Preparing your space...</p>
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
-    <div className="h-full overflow-auto bg-gradient-to-br from-green-50 to-green-100">
-      {/* Header Section */}
-      <div className="bg-white shadow-sm border-b border-gray-200 px-6 py-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold mb-1" style={{ color: '#074F06' }}>
-              Welcome back, {studentName}!
-            </h1>
-            <p className="text-xs text-gray-500">
-              Continue your map reading training journey
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="text-center px-4 py-1.5 rounded-lg" style={{ backgroundColor: '#D5F2D5' }}>
-              <div className="text-lg font-bold" style={{ color: '#074F06' }}>
-                {classes.length}
-              </div>
-              <div className="text-[10px] uppercase font-bold text-gray-700">Enrolled Classes</div>
+    <div ref={containerRef} style={{ height: "100vh", overflowY: "auto", overflowX: "hidden", background: "#fdfcfb", fontFamily: "Inter,system-ui,sans-serif", scrollBehavior: "smooth" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        ::selection{background:rgba(26,5,1,.12)}
+        .glass-nav{backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px)}
+        .premium-card{background:#fff;border:1px solid #f0ebe8;border-radius:24px;transition:all .4s cubic-bezier(.22,1,.36,1)}
+        .premium-card:hover{border-color:#1A0501;box-shadow:0 15px 40px rgba(26,5,1,.08);transform:translateY(-5px)}
+        .stat-glass{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(10px);border-radius:20px;padding:20px 24px;transition:all .3s}
+        .stat-glass:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);transform:scale(1.05)}
+        .circle-progress{transition:stroke-dashoffset 1.5s cubic-bezier(.22,1,.36,1)}
+        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+      `}</style>
+
+      {/* ═══ FLOATING SMART NAVBAR ═══ */}
+      <div style={{
+        position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
+        zIndex: 1000, width: "min(94%, 1200px)",
+      }}>
+        <motion.nav
+          initial={{ y: -50, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: .8, ease: [.22, 1, .36, 1] }}
+          className="glass-nav"
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            padding: "8px 24px", borderRadius: 24,
+            background: navSolid ? "rgba(26,5,1,.95)" : "rgba(26,5,1,.75)",
+            border: "1px solid rgba(255,255,255,.15)",
+            boxShadow: navSolid ? "0 15px 40px rgba(0,0,0,.3)" : "0 10px 30px rgba(0,0,0,.1)",
+            transition: "all .4s ease",
+          }}
+        >
+          {/* Brand */}
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{
+              width: 34, height: 34, borderRadius: 10,
+              background: "linear-gradient(135deg, #fff, #ddd)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              boxShadow: "0 4px 12px rgba(255,255,255,.2)",
+            }}>
+              <span style={{ color: "#1A0501", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>M</span>
             </div>
-            <div className="text-center px-4 py-1.5 rounded-lg" style={{ backgroundColor: '#D5F2D5' }}>
-              <div className="text-lg font-bold" style={{ color: '#074F06' }}>
-                {tests.filter(t => t.status === "completed").length} / {tests.length}
-              </div>
-              <div className="text-[10px] uppercase font-bold text-gray-700">Tests Completed</div>
-            </div>
+            <span style={{ fontSize: 14, fontWeight: 800, color: "#fff", letterSpacing: "-.02em" }}>VR-MaRS Portal</span>
           </div>
-        </div>
+
+          {/* Quick Links */}
+          <div style={{ display: "flex", gap: 4, background: "rgba(255,255,255,.05)", padding: 4, borderRadius: 12 }}>
+            {[
+              { label: "Overview", ref: heroRef },
+              { label: "Classes", ref: classesRef },
+              { label: "Tests", ref: testsRef },
+            ].map(n => (
+              <button key={n.label} onClick={() => scrollTo(n.ref)}
+                style={{
+                  padding: "6px 16px", borderRadius: 10, border: "none",
+                  background: "transparent", color: "rgba(255,255,255,.6)",
+                  fontSize: 12, fontWeight: 600, cursor: "pointer",
+                  transition: "all .2s",
+                }}
+                onMouseEnter={e => { e.currentTarget.style.color = "#fff"; e.currentTarget.style.background = "rgba(255,255,255,.1)"; }}
+                onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,.6)"; e.currentTarget.style.background = "transparent"; }}
+              >{n.label}</button>
+            ))}
+          </div>
+
+          {/* User Profile */}
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <button onClick={logout}
+              style={{
+                display: "flex", alignItems: "center", gap: 6, padding: "6px 14px",
+                borderRadius: 12, border: "1px solid rgba(255,255,255,.2)",
+                background: "rgba(255,255,255,.1)", color: "#fff",
+                fontSize: 11, fontWeight: 600, cursor: "pointer", transition: "all .3s",
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#1A0501"; }}
+              onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,.1)"; e.currentTarget.style.color = "#fff"; }}
+            ><FiLogOut size={12} />Sign Out</button>
+          </div>
+        </motion.nav>
       </div>
 
-      {/* Main Content - Split View */}
-      <div className="p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* ═══ PARALLAX HERO SECTION ═══ */}
+      <section ref={heroRef} style={{
+        position: "relative", height: "100vh", background: "#1A0501",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        overflow: "hidden",
+      }}>
+        {/* Parallax Content Container */}
+        <motion.div style={{
+          position: "relative", zIndex: 10, textAlign: "center",
+          y: heroY, opacity: heroOp, scale: heroScale,
+          maxWidth: 900, padding: "0 40px",
+        }}>
+          <motion.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", damping: 15, delay: .2 }}
+            style={{ width: 80, height: 80, borderRadius: 24, background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,0.1)", margin: "0 auto 24px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <FiActivity size={32} color="#fff" style={{ animation: "float 3s ease-in-out infinite" }} />
+          </motion.div>
 
-          {/* LEFT SIDE - CLASSES */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: '#074F06' }}>
-                <FiBook size={20} />
-                My Classes
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: '#D5F2D5', color: '#074F06' }}>
-                {classes.length} {classes.length === 1 ? 'class' : 'classes'}
-              </span>
+          <motion.h1
+            initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: .4, duration: 1 }}
+            style={{ fontSize: "clamp(32px, 5vw, 44px)", fontWeight: 800, color: "#fff", letterSpacing: "-.03em", lineHeight: 1.1, marginBottom: 16 }}>
+            Excellence in <br />
+            <span style={{ color: "rgba(255,255,255,.4)" }}>Map Reading.</span>
+          </motion.h1>
+
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: .6, duration: 1 }}
+            style={{ fontSize: 13, color: "rgba(255,255,255,.3)", maxWidth: 500, margin: "0 auto 40px", lineHeight: 1.6 }}>
+            Welcome back, {studentName}. You have <span style={{ color: "#fff", fontWeight: 700 }}>{open.length} tests</span> waiting for completion.
+          </motion.p>
+
+          {/* Floating Stats Grid */}
+          <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: .8, duration: .8 }}
+            style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, width: "100%", maxWidth: 640, margin: "0 auto" }}>
+            {[
+              { val: classes.length, lab: "Active Classes", icon: FiBook },
+              { val: open.length, lab: "Pending Tests", icon: FiClock },
+              { val: done.length, lab: "Completed", icon: FiCheckCircle },
+              { val: `${avg}%`, lab: "Avg. Accuracy", icon: FiStar },
+            ].map((s, i) => (
+              <div key={i} className="stat-glass" style={{ padding: "16px 20px" }}>
+                <s.icon size={14} color="rgba(255,255,255,.3)" style={{ marginBottom: 10 }} />
+                <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", letterSpacing: "-.01em" }}>{s.val}</div>
+                <div style={{ fontSize: 9, color: "rgba(255,255,255,.3)", textTransform: "uppercase", fontWeight: 700, letterSpacing: .5, marginTop: 2 }}>{s.lab}</div>
+              </div>
+            ))}
+          </motion.div>
+        </motion.div>
+
+        {/* Ambient background particles */}
+        <div style={{ position: "absolute", inset: 0, zIndex: 1 }}>
+          {[...Array(15)].map((_, i) => (
+            <motion.div key={i} style={{
+              position: "absolute", width: 2 + Math.random() * 4, height: 2 + Math.random() * 4,
+              borderRadius: "50%", background: "#fff", opacity: 0.1,
+              left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%`,
+            }}
+              animate={{ y: [-20, 20, -20], opacity: [0.1, 0.4, 0.1] }}
+              transition={{ duration: 4 + Math.random() * 4, repeat: Infinity, ease: "easeInOut", delay: Math.random() * 5 }}
+            />
+          ))}
+        </div>
+
+        <motion.div style={{ position: "absolute", bottom: 40, left: "50%", x: "-50%", zIndex: 10 }}
+          animate={{ y: [0, 10, 0] }} transition={{ duration: 2, repeat: Infinity }}>
+          <FiChevronDown size={32} color="rgba(255,255,255,.2)" cursor="pointer" onClick={() => scrollTo(classesRef)} />
+        </motion.div>
+      </section>
+
+      {/* ═══ CONTENT SECTION ═══ */}
+      <div style={{ position: "relative", zIndex: 20, background: "#fdfcfb", borderRadius: "40px 40px 0 0", marginTop: -40, paddingBottom: 100 }}>
+
+        {/* Classes Section */}
+        <section ref={classesRef} style={{ maxWidth: 1100, margin: "0 auto", padding: "80px 40px 40px" }}>
+          <div style={{ marginBottom: 32, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+            <div>
+              <p style={{ fontSize: 10, fontWeight: 700, color: "#1A0501", opacity: 0.3, textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 4 }}>My Workspace</p>
+              <h2 style={{ fontSize: 26, fontWeight: 800, color: "#1A0501", letterSpacing: "-.02em" }}>Enrolled Classes</h2>
             </div>
-
-            {classes.length === 0 ? (
-              <div className="bg-white rounded-xl shadow-md p-8 text-center border border-gray-200">
-                <FiAlertCircle className="mx-auto mb-4 text-gray-400" size={48} />
-                <h3 className="text-lg font-semibold text-gray-700 mb-2">
-                  No Classes Assigned
-                </h3>
-                <p className="text-gray-600">
-                  You haven't been assigned to any classes yet. Please contact your instructor.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {classes.map((cls, index) => {
-                  const progress = classesProgress.find(p => p.class_id === cls.id);
-                  return (
-                    <div
-                      key={cls.id}
-                      className="bg-white rounded-xl shadow-md hover:shadow-lg transition-all duration-200 overflow-hidden border border-gray-200 cursor-pointer group"
-                      onClick={() => handleClassClick(cls.id)}
-                    >
-                      <div className="p-4">
-                        <div className="flex items-start justify-between mb-3">
-                          <div className="flex items-center gap-3">
-                            <div
-                              className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-lg shadow-md"
-                              style={{ backgroundColor: '#074F06' }}
-                            >
-                              {index + 1}
-                            </div>
-                            <div>
-                              <h3 className="text-base font-bold text-gray-800 group-hover:text-[#074F06] transition-colors">
-                                {cls.class_name}
-                              </h3>
-                              {progress && (
-                                <p className="text-[10px] font-semibold text-gray-400">
-                                  {progress.completed_documents}/{progress.total_documents} items completed
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          <FiArrowRight
-                            className="text-gray-400 group-hover:text-[#074F06] group-hover:translate-x-1 transition-all"
-                            size={20}
-                          />
-                        </div>
-                      </div>
-                      <div
-                        className="h-1 w-full transition-colors"
-                        style={{ backgroundColor: progress?.overall_completion_percentage >= 100 ? '#074F06' : '#D5F2D5' }}
-                        onMouseEnter={(e) => e.target.style.backgroundColor = '#074F06'}
-                        onMouseLeave={(e) => e.target.style.backgroundColor = progress?.overall_completion_percentage >= 100 ? '#074F06' : '#D5F2D5'}
-                      ></div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
-          {/* RIGHT SIDE - TESTS */}
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: '#074F06' }}>
-                <FiClipboard size={20} />
-                Available Tests
-              </h2>
-              <div className="flex items-center gap-2">
-                <select
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold border-2 outline-none cursor-pointer transition-all"
-                  style={{
-                    borderColor: '#074F06',
-                    color: '#074F06',
-                    backgroundColor: 'white'
-                  }}
-                >
-                  <option value="all">All Tests</option>
-                  <option value="completed">Completed</option>
-                  <option value="unattempted">Unattempted</option>
-                </select>
-                <span className="px-2 py-1 rounded-full text-xs font-semibold whitespace-nowrap" style={{ backgroundColor: '#D5F2D5', color: '#074F06' }}>
-                  {tests.filter(t => {
-                    if (filter === "completed") return t.status === "completed";
-                    if (filter === "unattempted") return t.status !== "completed";
-                    return true;
-                  }).length} results
-                </span>
-              </div>
+          {classes.length === 0 ? (
+            <div className="premium-card" style={{ padding: "60px 40px", textAlign: "center" }}>
+              <FiBook size={32} color="#f0ebe8" style={{ marginBottom: 12 }} />
+              <h3 style={{ fontSize: 16, fontWeight: 800, color: "#1A0501" }}>Your desk is clean.</h3>
+              <p style={{ fontSize: 13, color: "#9a8e88", marginTop: 4 }}>You haven't been assigned to any classes yet.</p>
             </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
+              {classes.map((c, i) => {
+                const p = classesProgress.find(p => p.class_id === c.id);
+                const pct = parseFloat(p?.overall_completion_percentage || 0);
 
-            {tests.filter(t => {
-              if (filter === "completed") return t.status === "completed";
-              if (filter === "unattempted") return t.status !== "completed";
-              return true;
-            }).length === 0 ? (
-              <div className="bg-white rounded-xl shadow-md p-8 text-center border border-gray-200">
-                <FiAlertCircle className="mx-auto mb-4 text-gray-400" size={48} />
-                <h3 className="text-lg font-semibold text-gray-700 mb-2">
-                  No {filter !== "all" ? filter : ""} Tests Found
-                </h3>
-                <p className="text-gray-600">
-                  {filter === "completed"
-                    ? "You haven't completed any tests yet."
-                    : filter === "unattempted"
-                      ? "Great job! You have no pending tests."
-                      : "There are no tests available at the moment."}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {tests
-                  .filter(t => {
-                    if (filter === "completed") return t.status === "completed";
-                    if (filter === "unattempted") return t.status !== "completed";
-                    return true;
-                  })
-                  .map((test) => (
-                    <div
-                      key={test.id}
-                      className={`bg-white rounded-xl shadow-md hover:shadow-xl transition-all duration-200 overflow-hidden border border-gray-200 ${test.status === "available" || test.status === "in-progress"
-                        ? "cursor-pointer group"
-                        : "opacity-90"
-                        }`}
-                      onClick={() => handleTestClick(test.id, test.test_set_id, test.status)}
-                    >
-                      <div className="p-4">
-                        <div className="flex items-start justify-between mb-3">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-1">
-                              <h3 className="text-base font-bold text-gray-800 transition-colors"
-                                style={{ color: 'inherit' }}
-                                onMouseEnter={(e) => test.status !== "completed" && (e.target.style.color = '#074F06')}
-                                onMouseLeave={(e) => e.target.style.color = 'inherit'}
-                              >
-                                {test.title}
-                              </h3>
-                              {test.status === "completed" && (
-                                <FiCheckCircle style={{ color: '#074F06' }} size={16} />
-                              )}
-                            </div>
+                return (
+                  <motion.div key={c.id}
+                    initial={{ opacity: 0, scale: 0.98 }} whileInView={{ opacity: 1, scale: 1 }}
+                    viewport={{ once: true }} transition={{ delay: i * .05 }}
+                    className="premium-card" onClick={() => goClass(c.id)}
+                    style={{ padding: "18px 24px", cursor: "pointer", display: "flex", gap: 20, alignItems: "center", borderRadius: 16 }}>
 
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600 mb-3">
-                              <div className="flex items-center gap-1">
-                                <FiFileText size={14} />
-                                <span>{test.total_questions} questions</span>
-                              </div>
+                    {/* Radial Progress */}
+                    <div style={{ position: "relative", width: 52, height: 52, flexShrink: 0 }}>
+                      <svg width="52" height="52" viewBox="0 0 52 52">
+                        <circle cx="26" cy="26" r="22" fill="none" stroke="#f5f0ee" strokeWidth="4.5" />
+                        <motion.circle cx="26" cy="26" r="22" fill="none"
+                          stroke={pct >= 100 ? "#16A34A" : "#1A0501"}
+                          strokeWidth="4.5" strokeLinecap="round" strokeDasharray="138.2"
+                          initial={{ strokeDashoffset: 138.2 }}
+                          whileInView={{ strokeDashoffset: 138.2 - (pct / 100) * 138.2 }}
+                          transition={{ duration: 1.2, delay: .3 }}
+                          style={{ transform: "rotate(-90deg)", transformOrigin: "50% 50%" }}
+                        />
+                      </svg>
+                      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 900, color: "#1A0501" }}>
+                        {pct.toFixed(0)}%
+                      </div>
+                    </div>
 
-                              {test.exam_type && (
-                                <div className="flex items-center gap-1 font-bold" style={{ color: '#074F06' }}>
-                                  <FiClock size={14} />
-                                  <span>{test.exam_type.replace('_', ' ')}</span>
-                                </div>
-                              )}
+                    <div style={{ flex: 1 }}>
+                      <h4 style={{ fontSize: 15, fontWeight: 700, color: "#1A0501", marginBottom: 2 }}>{c.class_name}</h4>
+                      <p style={{ fontSize: 11, color: "#9a8e88" }}>{p?.completed_documents || 0} / {p?.total_documents || 0} units</p>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
-                              {test.exam_type === "TIMED" && test.duration && (
-                                <div className="flex items-center gap-1">
-                                  <FiClock size={14} />
-                                  <span>{test.duration} mins</span>
-                                </div>
-                              )}
-                            </div>
+        {/* Tests Section */}
+        <section ref={testsRef} style={{ maxWidth: 1100, margin: "0 auto", padding: "20px 40px 100px" }}>
+          <div style={{ marginBottom: 32, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 style={{ fontSize: 26, fontWeight: 800, color: "#1A0501", letterSpacing: "-.02em" }}>Assessments</h2>
+            <div style={{ display: "flex", background: "#f5f0ee", padding: 3, borderRadius: 12 }}>
+              {["all", "unattempted", "completed"].map(f => (
+                <button key={f} onClick={() => setFilter(f)}
+                  style={{
+                    padding: "6px 16px", borderRadius: 9, border: "none", fontSize: 11, fontWeight: 700,
+                    background: filter === f ? "#fff" : "transparent",
+                    color: filter === f ? "#1A0501" : "#9a8e88",
+                    cursor: "pointer", transition: "all .2s",
+                  }}>{f.charAt(0).toUpperCase() + f.slice(1)}</button>
+              ))}
+            </div>
+          </div>
 
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <AnimatePresence mode="popLayout">
+              {filtered.map((t, i) => {
+                const sp = t.status === "completed" ? Math.round((t.score / t.total_questions) * 100) : null;
+                const er = retestRequests.find(r => r.test_id === t.test_id);
+                const cp = classesProgress.find(p => p.class_id === t.class_id);
+                const isProgressDone = parseFloat(cp?.overall_completion_percentage || 0) >= 99.9;
 
+                return (
+                  <motion.div key={t.id}
+                    layout initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.98 }}
+                    className="premium-card"
+                    onClick={() => goTest(t.id, t.test_set_id, t.status)}
+                    style={{ padding: "16px 24px", cursor: t.status !== "completed" ? "pointer" : "default", borderRadius: 16 }}>
 
-                            {/* Status Badge & Retest Logic */}
-                            <div className="flex flex-wrap items-center gap-2">
-                              {test.status === "available" && (
-                                <span className="px-3 py-1 rounded-full text-xs font-semibold" style={{ backgroundColor: '#D5F2D5', color: '#074F06' }}>
-                                  Available
-                                </span>
-                              )}
-                              {test.status === "in-progress" && (
-                                <span className="px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-700">
-                                  In Progress
-                                </span>
-                              )}
-                              {test.status === "completed" && (
-                                <div className="flex flex-col gap-3 mt-1 w-full">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="px-3 py-1 rounded-full text-xs font-semibold" style={{ backgroundColor: '#D5F2D5', color: '#074F06' }}>
-                                      Completed
-                                    </span>
-                                    <span className="text-sm font-bold" style={{ color: '#074F06' }}>
-                                      Score: {test.score} / {test.total_questions}
-                                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 12, background: t.status === "completed" ? (sp >= 50 ? "#F0FDF4" : "#FEF2F2") : "#1A0501", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        {t.status === "completed"
+                          ? (sp >= 50 ? <FiCheckCircle size={18} color="#16A34A" /> : <FiAlertCircle size={18} color="#DC2626" />)
+                          : <FiFileText size={18} color="#fff" />
+                        }
+                      </div>
 
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          navigate(`/review/${test.test_set_id}/${studentId}`);
-                                        }}
-                                        className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all border shadow-sm hover:shadow-md hover:bg-gray-50"
-                                        style={{
-                                          backgroundColor: 'white',
-                                          color: '#074F06',
-                                          borderColor: '#074F06'
-                                        }}
-                                      >
-                                        <FiEye size={14} />
-                                        View Result
-                                      </button>
-
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          window.open(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/score/download/${test.test_set_id}/${studentId}`, "_blank");
-                                        }}
-                                        className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all border shadow-sm hover:shadow-md hover:bg-gray-50"
-                                        style={{
-                                          backgroundColor: 'white',
-                                          color: '#074F06',
-                                          borderColor: '#074F06'
-                                        }}
-                                        title="Download Performance Report"
-                                      >
-                                        <FiDownload size={14} />
-                                        Download
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {/* RETEST REQUEST LOGIC */}
-                                  {(() => {
-                                    const scorePercent = (test.score / test.total_questions) * 100;
-                                    const classProgress = classesProgress.find(p => p.class_id === test.class_id);
-                                    const progressPercentage = parseFloat(classProgress?.overall_completion_percentage || 0);
-                                    const isProgressDone = progressPercentage >= 99.9;
-                                    const existingRequest = retestRequests.find(r => r.test_id === test.test_id);
-
-                                    // Show retest button for all scores < 50%
-                                    if (scorePercent < 50) {
-                                      if (existingRequest) {
-                                        return (
-                                          <div className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold ${existingRequest.status === 'Pending' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                            existingRequest.status === 'Approved' ? 'bg-green-50 text-green-700 border-green-200' :
-                                              'bg-gray-50 text-gray-700 border-gray-200'
-                                            }`}>
-                                            <FiRefreshCcw size={14} className={existingRequest.status === 'Pending' ? 'animate-spin-slow' : ''} />
-                                            Retest Request: {existingRequest.status}
-                                            {existingRequest.status === 'Approved' && " - Your instructor has granted a retest."}
-                                          </div>
-                                        );
-                                      }
-
-                                      // Always show button, but disable if progress < 100%
-                                      return (
-                                        <div className="relative group">
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              if (isProgressDone) {
-                                                handleRetestRequest(test);
-                                              }
-                                            }}
-                                            disabled={!isProgressDone || requestingId === test.id}
-                                            className={`flex items-center justify-center gap-2 w-fit px-4 py-2 text-xs font-bold rounded-lg transition-all shadow-md ${isProgressDone
-                                              ? 'bg-red-600 text-white hover:bg-red-700 active:scale-95'
-                                              : 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                                              } disabled:opacity-70`}
-                                            title={!isProgressDone ? `Complete class progress to request retest (${progressPercentage.toFixed(0)}% done)` : ''}
-                                          >
-                                            {requestingId === test.id ? (
-                                              <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                            ) : (
-                                              <FiRefreshCcw size={14} />
-                                            )}
-                                            Request Retest (Score &lt; 50%)
-                                          </button>
-
-                                          {/* Tooltip on hover when disabled */}
-                                          {!isProgressDone && (
-                                            <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-10">
-                                              Complete 100% class progress first
-                                              <br />
-                                              <span className="font-bold">Current: {progressPercentage.toFixed(0)}%</span>
-                                              <div className="absolute top-full left-1/2 transform -translate-x-1/2 -mt-1">
-                                                <div className="border-4 border-transparent border-t-gray-800"></div>
-                                              </div>
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    }
-                                    return null;
-                                  })()}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {(test.status === "available" || test.status === "in-progress") && (
-                            <FiArrowRight
-                              className="text-gray-400 transition-all"
-                              style={{ transition: 'all 0.2s ease' }}
-                              onMouseEnter={(e) => {
-                                e.target.style.color = '#074F06';
-                                e.target.style.transform = 'translateX(4px)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.target.style.color = '#9ca3af';
-                                e.target.style.transform = 'translateX(0)';
-                              }}
-                              size={24}
-                            />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
+                          <h4 style={{ fontSize: 15, fontWeight: 700, color: "#1A0501" }}>{t.title}</h4>
+                          {t.status === "completed" && (
+                            <span style={{ fontSize: 11, fontWeight: 800, color: sp >= 50 ? "#16A34A" : "#DC2626" }}>{sp}% Correct</span>
                           )}
                         </div>
+                        <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#9a8e88", fontWeight: 500 }}>
+                          <span style={{ display: "flex", alignItems: "center", gap: 4 }}><FiClipboard size={12} />{t.total_questions} Questions</span>
+                          {t.exam_type && <span style={{ display: "flex", alignItems: "center", gap: 4 }}><FiClock size={12} />{t.exam_type.replace('_', ' ')}</span>}
+                        </div>
+                      </div>
 
-                        {/* Action Button */}
-                        {test.status === "available" && (
-                          <button
-                            className="w-full mt-4 py-2 px-4 rounded-lg font-semibold text-white transition-all duration-200 flex items-center justify-center gap-2 shadow-sm hover:shadow-md"
-                            style={{ backgroundColor: '#074F06' }}
-                            onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                            onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
-                          >
-                            <FaPencilAlt size={16} />
-                            Start Test
-                          </button>
-                        )}
-                        {test.status === "in-progress" && (
-                          <button
-                            className="w-full mt-4 py-2 px-4 rounded-lg font-semibold text-white transition-all duration-200 flex items-center justify-center gap-2 shadow-sm hover:shadow-md"
-                            style={{ backgroundColor: '#f59e0b' }}
-                            onMouseEnter={(e) => e.target.style.backgroundColor = '#d97706'}
-                            onMouseLeave={(e) => e.target.style.backgroundColor = '#f59e0b'}
-                          >
-                            <FaPencilAlt size={16} />
-                            Continue Test
+                      <div style={{ display: "flex", gap: 8 }}>
+                        {t.status === "completed" ? (
+                          <>
+                            <button onClick={e => { e.stopPropagation(); navigate(`/review/${t.test_set_id}/${studentId}`); }}
+                              style={{ padding: "8px 16px", borderRadius: 10, border: "1px solid #f0ebe8", background: "none", color: "#1A0501", fontSize: 11, fontWeight: 700, cursor: "pointer", transition: "all .2s" }}
+                              onMouseEnter={e => e.currentTarget.style.borderColor = "#1A0501"}
+                              onMouseLeave={e => e.currentTarget.style.borderColor = "#f0ebe8"}
+                            >Review</button>
+                            <button onClick={e => { e.stopPropagation(); window.open(`${import.meta.env.VITE_API_URL || "http://localhost:5000"}/score/download/${t.test_set_id}/${studentId}`, "_blank"); }}
+                              style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid #f0ebe8", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all .2s" }}
+                              onMouseEnter={e => e.currentTarget.style.borderColor = "#1A0501"}
+                              onMouseLeave={e => e.currentTarget.style.borderColor = "#f0ebe8"}
+                            ><FiDownload size={14} /></button>
+                          </>
+                        ) : (
+                          <button style={{ padding: "8px 20px", borderRadius: 10, background: "#1A0501", color: "#fff", border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 6, boxShadow: "0 6px 20px rgba(26,5,1,0.15)" }}>
+                            Start Assessment <FiArrowRight size={14} />
                           </button>
                         )}
                       </div>
-
-                      <div
-                        className="h-1 w-full transition-colors"
-                        style={{
-                          backgroundColor: test.status === "completed"
-                            ? "#074F06"
-                            : test.status === "in-progress"
-                              ? "#f59e0b"
-                              : "#D5F2D5"
-                        }}
-                        onMouseEnter={(e) => {
-                          if (test.status === "available") {
-                            e.target.style.backgroundColor = '#074F06';
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          if (test.status === "available") {
-                            e.target.style.backgroundColor = '#D5F2D5';
-                          }
-                        }}
-                      ></div>
                     </div>
-                  ))}
-              </div>
-            )}
+
+                    {/* Retest Row */}
+                    {t.status === "completed" && sp < 50 && (
+                      <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #f0ebe8", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div style={{ fontSize: 11, color: "#9a8e88", fontWeight: 500 }}>
+                          {isProgressDone
+                            ? "Score below benchmark. You may request a retest."
+                            : "Complete resources to unlock retest."}
+                        </div>
+                        {er ? (
+                          <div style={{ fontSize: 11, fontWeight: 800, color: er.status === "Pending" ? "#1D4ED8" : "#16A34A", padding: "6px 14px", borderRadius: 8, background: er.status === "Pending" ? "#EFF6FF" : "#F0FDF4" }}>
+                            Status: {er.status}
+                          </div>
+                        ) : (
+                          <button
+                            onClick={e => { e.stopPropagation(); if (isProgressDone) handleRetest(t); }}
+                            disabled={!isProgressDone || requestingId === t.id}
+                            style={{
+                              padding: "8px 16px", borderRadius: 10, fontSize: 11, fontWeight: 800,
+                              background: isProgressDone ? "#DC2626" : "#f0ebe8",
+                              color: isProgressDone ? "#fff" : "#9a8e88",
+                              border: "none", cursor: isProgressDone ? "pointer" : "not-allowed"
+                            }}
+                          >
+                            {requestingId === t.id ? "..." : "Request Retest"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
-        </div>
+        </section>
       </div>
+
+
     </div>
   );
 }

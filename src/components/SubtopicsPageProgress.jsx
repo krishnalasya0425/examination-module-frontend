@@ -44,7 +44,9 @@ function SubtopicsPage({ classId: propClassId, studentId: propStudentId, embedde
 
         if (progressRes.data.success) {
           const progress = progressRes.data.data;
-          setCompletedSubtopicIds(progress.completed_subtopics || []);
+          // Normalize to integers to avoid string vs number mismatch in .includes() checks
+          const normalizedIds = (progress.completed_subtopics || []).map(id => parseInt(id, 10));
+          setCompletedSubtopicIds(normalizedIds);
           setCompletionPercentage(progress.completion_percentage || 0);
         }
 
@@ -73,7 +75,8 @@ function SubtopicsPage({ classId: propClassId, studentId: propStudentId, embedde
         const completedSubtopic = subtopics.find(s => s.subtopic_name === subtopicName);
         if (completedSubtopic) {
           setCompletedSubtopicIds(prev => {
-            const updated = [...prev, completedSubtopic.id];
+            const newId = parseInt(completedSubtopic.id, 10);
+            const updated = [...prev, newId];
             const total = subtopics.length;
             setCompletionPercentage(parseFloat(((updated.length / total) * 100).toFixed(2)));
             return updated;
@@ -293,7 +296,7 @@ function SubtopicsPage({ classId: propClassId, studentId: propStudentId, embedde
                 <div className="mt-3 pt-3 border-t-2 border-green-100">
                   <div className="space-y-3">
                     {displayUnitySubtopics.map(subtopic => {
-                      const isCompleted = completedSubtopicIds.includes(subtopic.id);
+                      const isCompleted = completedSubtopicIds.includes(parseInt(subtopic.id, 10));
                       return (
                         <div
                           key={subtopic.id}

@@ -31,12 +31,16 @@ export default function MainLayout() {
     return <Navigate to="/" replace />;
   }
 
+  const isAdminDashboard = ['/dashboard', '/super-admin-dashboard', '/examiner-dashboard'].includes(location.pathname);
+  const isStudentDashboard = location.pathname === '/student-dashboard' || location.pathname === '/as';
   const isTestPage = location.pathname.endsWith('/questions');
 
+  const hideHeader = isTestPage || isStudentDashboard || isAdminDashboard;
+
   return (
-    <div className="w-screen h-screen flex flex-col text-black overflow-hidden bg-gradient-to-br from-green-50 to-green-100">
-      {!isTestPage && <Header role={role} />}
-      <div className="flex-grow overflow-auto bg-gradient-to-br from-green-50 to-green-100">
+    <div className={`w-screen h-screen flex flex-col text-black overflow-hidden ${hideHeader ? 'bg-[#1A0501]' : 'bg-gradient-to-br from-green-50 to-green-100'}`}>
+      {!hideHeader && <Header role={role} />}
+      <div className={`flex-grow overflow-auto ${hideHeader ? '' : 'bg-gradient-to-br from-green-50 to-green-100'}`}>
         {routes}
       </div>
     </div>

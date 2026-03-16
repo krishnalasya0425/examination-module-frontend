@@ -6,6 +6,7 @@ import api from "../../entities/axios";
 import DocumentViewerWithProgress from "../../components/DocumentViewerWithProgress";
 import UploadDocs from "../../components/UploadDocs";
 import LaunchingAnimation from "../../components/LaunchingAnimation";
+import AIGenerateModal from "../../components/AIGenerateModal";
 import {
   FaFilePdf,
   FaFileImage,
@@ -35,6 +36,7 @@ const Docs = () => {
   const [previewId, setPreviewId] = useState(null);
   const [viewMode, setViewMode] = useState("grid"); // grid or list
   const [activeFilter, setActiveFilter] = useState("all"); // all, pdf, image
+  const [showAIModal, setShowAIModal] = useState(false);
 
   // Student management states
   const [showAddStudentsModal, setShowAddStudentsModal] = useState(false);
@@ -70,6 +72,8 @@ const Docs = () => {
 
 
   const role = localStorage.getItem("role");
+  const isManagement = ["Admin", "SuperAdmin", "admin"].includes(role);
+  const isStudent = role === "User" || role === "Student";
 
   const loadDocs = async () => {
     try {
@@ -86,7 +90,7 @@ const Docs = () => {
   useEffect(() => {
     loadDocs();
     loadUnityBuilds(); // Load Unity builds for all users (students need this to enable Practice button)
-    if (role !== "Student") {
+    if (!isStudent) {
       loadClassStudents();
     }
   }, [classId, uploadDoc]);
@@ -107,7 +111,7 @@ const Docs = () => {
   const loadAvailableStudents = async () => {
     try {
       setLoadingStudents(true);
-      const response = await api.get(`/users?role=student&status=Approved`);
+      const response = await api.get(`/users?role=User&status=Approved`);
       // Filter out students already in this class
       const available = response.data.filter(
         student => !classStudents.some(cs => cs.id === student.id)
@@ -483,8 +487,35 @@ const Docs = () => {
 
 
   return (
-    <div className="min-h-screen p-6">
+    <div className="min-h-screen p-6" style={{ backgroundColor: '#FAEEEB', fontFamily: "'Inter', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        @keyframes slideUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+        .doc-card { transition: all 0.35s cubic-bezier(0.25,0.46,0.45,0.94); background: white; border: 1.5px solid rgba(26,5,1,0.06); border-radius: 16px; overflow: hidden; position: relative; }
+        .doc-card:hover { transform: translateY(-6px) scale(1.01); box-shadow: 0 20px 50px rgba(26,5,1,0.15), 0 0 0 2px rgba(212,175,55,0.3); }
+        .doc-card:hover .doc-accent { background: linear-gradient(90deg,#D4AF37,#F7E98E,#D4AF37); }
+        .doc-list-item { transition: all 0.2s ease; background: white; border: 1.5px solid rgba(26,5,1,0.06); border-radius: 14px; }
+        .doc-list-item:hover { background: rgba(212,175,55,0.06); border-color: rgba(212,175,55,0.3); transform: translateX(4px); }
+        .filter-chip { padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; transition: all 0.25s ease; display: flex; align-items: center; gap: 6px; }
+        .filter-chip:hover { transform: scale(1.05); }
+        .btn-action { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.12em; transition: all 0.25s ease; white-space: nowrap; }
+        .btn-action:hover { transform: scale(1.05); box-shadow: 0 6px 20px rgba(26,5,1,0.3); }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: rgba(26,5,1,0.15); border-radius: 10px; }
+      `}</style>
       <div className="max-w-7xl mx-auto">
+
+        {/* AI Generate Modal */}
+        {showAIModal && (
+          <AIGenerateModal
+            classId={classId}
+            onClose={() => setShowAIModal(false)}
+            onSuccess={(questions) => {
+              setShowAIModal(false);
+              alert(`✅ AI generated ${questions.length} questions! Go to Generate Test to create test sets.`);
+            }}
+          />
+        )}
 
         {/* Header Section */}
         <div className="mb-8">
@@ -492,24 +523,24 @@ const Docs = () => {
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
             <div>
               <div className="flex items-center gap-4">
-                <div className="p-2.5 rounded-xl shadow-md border border-white/20 flex-shrink-0" style={{ backgroundColor: '#074F06' }}>
-                  <FaFolderOpen className="text-white" size={22} />
+                <div className="p-2.5 rounded-xl shadow-md flex-shrink-0" style={{ backgroundColor: '#1A0501' }}>
+                  <FaFolderOpen style={{ color: '#D4AF37' }} size={22} />
                 </div>
                 <div>
-                  <h1 className="text-2xl font-extrabold tracking-tight mb-1" style={{ color: '#074F06' }}>
+                  <h1 className="text-2xl font-black tracking-tighter mb-1" style={{ color: '#1A0501' }}>
                     {classData.class_name || 'Class Documents'}
                   </h1>
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-white/60 border border-gray-200 shadow-sm">
-                      <FaFile size={12} className="text-gray-500" />
-                      <span className="text-xs font-semibold text-gray-600">
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg" style={{ backgroundColor: '#FAEEEB' }}>
+                      <FaFile size={12} style={{ color: 'rgba(26,5,1,0.5)' }} />
+                      <span className="text-xs font-black uppercase tracking-wider" style={{ color: 'rgba(26,5,1,0.5)' }}>
                         {docs.length} {docs.length === 1 ? 'file' : 'files'}
                       </span>
                     </div>
-                    {role !== "Student" && (
-                      <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-green-50/80 border border-green-100 shadow-sm">
-                        <FaUsers size={12} style={{ color: '#074F06' }} />
-                        <span className="text-xs font-bold" style={{ color: '#074F06' }}>
+                    {!isStudent && (
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg" style={{ backgroundColor: '#1A0501' }}>
+                        <FaUsers size={12} style={{ color: '#D4AF37' }} />
+                        <span className="text-xs font-black uppercase tracking-wider" style={{ color: '#D4AF37' }}>
                           {classStudents.length} {classStudents.length === 1 ? 'student' : 'students'}
                         </span>
                       </div>
@@ -521,10 +552,10 @@ const Docs = () => {
 
             {/* Action Buttons Group */}
             <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 w-full lg:w-auto">
-              {role !== "Student" && (
+              {!isStudent && (
                 <>
                   {/* Management Tools Group */}
-                  <div className="flex items-center p-1 bg-white/40 backdrop-blur-md rounded-xl border border-white/50 shadow-sm">
+                  <div className="flex items-center p-1 rounded-xl gap-1" style={{ backgroundColor: 'white', border: '1.5px solid rgba(26,5,1,0.08)' }}>
                     {/* {role === "Instructor" && (
                       <>
                         <button
@@ -542,18 +573,28 @@ const Docs = () => {
 
                     <button
                       onClick={() => navigate(`/${classId}/subtopics`)}
-                      className="flex items-center gap-2 px-3 py-2 text-white rounded-lg text-xs font-bold transition-all active:scale-95 hover:brightness-110 shadow-sm whitespace-nowrap mr-2"
-                      style={{ backgroundColor: '#056005' }}
-                      onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                      onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
+                      className="btn-action text-white"
+                      style={{ backgroundColor: '#1A0501', color: '#D4AF37' }}
                     >
                       <span>Subtopics</span>
-
                     </button>
 
+                    {/* AI Generate Button */}
+                    {/* {role === "Instructor" && (
+                      <button
+                        className="flex items-center gap-2 px-3 py-2 text-white rounded-lg text-xs font-bold transition-all active:scale-95 hover:brightness-110 shadow-sm whitespace-nowrap mr-2"
+                        style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)' }}
+                        onClick={() => setShowAIModal(true)}
+                        title="Generate questions from class PDFs using AI"
+                      >
+                        <span>🤖</span>
+                        <span className="hidden sm:inline">AI Generate</span>
+                      </button>
+                    )} */}
+
                     <button
-                      className="flex items-center gap-2 px-3 py-2 text-white rounded-lg text-xs font-bold transition-all active:scale-95 hover:brightness-110 shadow-sm whitespace-nowrap"
-                      style={{ backgroundColor: '#074F06' }}
+                      className="btn-action"
+                      style={{ backgroundColor: '#D4AF37', color: '#1A0501' }}
                       onClick={() => setUploadDoc(true)}
                     >
                       <FaUpload size={12} />
@@ -564,25 +605,23 @@ const Docs = () => {
                   {/* Class Management Group */}
                   <div className="flex items-center p-1 bg-white/40 backdrop-blur-md rounded-xl border border-white/50 shadow-sm">
                     {/* Add Students button - Admin only */}
-                    {role === "admin" && (
+                    {isManagement && (
                       <>
                         <button
-                          className="flex items-center gap-2 px-3 py-2 text-white rounded-lg text-xs font-bold transition-all active:scale-95 hover:brightness-110 shadow-sm whitespace-nowrap"
-                          style={{ backgroundColor: '#056005' }}
+                          className="btn-action"
+                          style={{ backgroundColor: '#1A0501', color: '#D4AF37' }}
                           onClick={handleAddStudentsClick}
                         >
                           <FaUserPlus size={12} />
                           <span className="hidden sm:inline">Add Students</span>
                         </button>
-
-                        <div className="w-px h-4 bg-gray-300 mx-1"></div>
                       </>
                     )}
 
-                    {/* View Students button - Both admin and instructor */}
+                    {/* View Students button */}
                     <button
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 hover:bg-white/60 shadow-sm text-[#074F06] whitespace-nowrap"
-                      style={{ backgroundColor: '#D5F2D5' }}
+                      className="btn-action"
+                      style={{ backgroundColor: '#FAEEEB', color: '#1A0501' }}
                       onClick={handleViewStudentsClick}
                     >
                       <FaUsers size={12} />
@@ -592,7 +631,7 @@ const Docs = () => {
                 </>
               )}
 
-              {role === "Student" && (
+              {isStudent && (
                 <>
                   <div className="flex items-center p-1 bg-white/40 backdrop-blur-md rounded-xl border border-white/50 shadow-sm">
                     <button
@@ -626,8 +665,8 @@ const Docs = () => {
                   </button>
                 </div>
 
-                {/* Build Management Buttons - Only for Instructors */}
-                {role === "Instructor" && (
+                {/* Build Management Buttons - Only for Instructors/Examiners */}
+                {["Instructor", "Examiner"].includes(role) && (
                   <div className="flex items-center gap-2">
                     <div className="flex items-center p-1 bg-white/40 backdrop-blur-md rounded-xl border border-white/50 shadow-sm">
                       <button
@@ -665,59 +704,41 @@ const Docs = () => {
           </div>
 
           {/* View Mode Toggle and Stats */}
-          <div className="flex items-center justify-between p-4 rounded-xl"
-            style={{
-              backgroundColor: 'rgba(159, 207, 159, 0.7)',
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)'
-            }}>
-            <div className="flex items-center gap-4">
+          <div className="flex items-center justify-between p-4 rounded-2xl" style={{ backgroundColor: 'white', border: '1.5px solid rgba(26,5,1,0.06)', boxShadow: '0 2px 16px rgba(26,5,1,0.05)' }}>
+            <div className="flex items-center gap-3">
               <div
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg cursor-pointer transition-all hover:shadow-md ${activeFilter === 'pdf' ? 'ring-2 ring-red-500 bg-red-50' : 'bg-white'}`}
+                className="filter-chip"
+                style={{ backgroundColor: activeFilter === 'pdf' ? '#fef2f2' : '#FAEEEB', color: activeFilter === 'pdf' ? '#991b1b' : 'rgba(26,5,1,0.5)', border: activeFilter === 'pdf' ? '1.5px solid #fca5a5' : '1.5px solid transparent' }}
                 onClick={() => setActiveFilter(activeFilter === 'pdf' ? 'all' : 'pdf')}
               >
-                <FaFilePdf className="text-red-500" size={20} />
-                <span className="font-semibold" style={{ color: '#074F06' }}>
-                  {docs.filter(d => d.file_type?.includes('pdf')).length} PDFs
-                </span>
+                <FaFilePdf className="text-red-500" size={14} />
+                {docs.filter(d => d.file_type?.includes('pdf')).length} PDFs
               </div>
               <div
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg cursor-pointer transition-all hover:shadow-md ${activeFilter === 'image' ? 'ring-2 ring-blue-500 bg-blue-50' : 'bg-white'}`}
+                className="filter-chip"
+                style={{ backgroundColor: activeFilter === 'image' ? '#eff6ff' : '#FAEEEB', color: activeFilter === 'image' ? '#1e40af' : 'rgba(26,5,1,0.5)', border: activeFilter === 'image' ? '1.5px solid #93c5fd' : '1.5px solid transparent' }}
                 onClick={() => setActiveFilter(activeFilter === 'image' ? 'all' : 'image')}
               >
-                <FaFileImage className="text-blue-500" size={20} />
-                <span className="font-semibold" style={{ color: '#074F06' }}>
-                  {docs.filter(d => d.file_type?.startsWith('image')).length} Images
-                </span>
+                <FaFileImage className="text-blue-500" size={14} />
+                {docs.filter(d => d.file_type?.startsWith('image')).length} Images
               </div>
               <div
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg cursor-pointer transition-all hover:shadow-md ${activeFilter === 'video' ? 'ring-2 ring-purple-500 bg-purple-50' : 'bg-white'}`}
+                className="filter-chip"
+                style={{ backgroundColor: activeFilter === 'video' ? '#f5f3ff' : '#FAEEEB', color: activeFilter === 'video' ? '#5b21b6' : 'rgba(26,5,1,0.5)', border: activeFilter === 'video' ? '1.5px solid #c4b5fd' : '1.5px solid transparent' }}
                 onClick={() => setActiveFilter(activeFilter === 'video' ? 'all' : 'video')}
               >
-                <FaVideo className="text-purple-500" size={20} />
-                <span className="font-semibold" style={{ color: '#074F06' }}>
-                  {docs.filter(d => d.file_type?.startsWith('video')).length} Videos
-                </span>
+                <FaVideo className="text-purple-500" size={14} />
+                {docs.filter(d => d.file_type?.startsWith('video')).length} Videos
               </div>
             </div>
 
             {/* View Toggle */}
-            <div className="flex items-center gap-2 p-1 rounded-lg" style={{ backgroundColor: 'white' }}>
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-2 rounded transition-all ${viewMode === 'grid' ? 'text-white' : 'text-gray-600'}`}
-                style={viewMode === 'grid' ? { backgroundColor: '#074F06' } : {}}
-                title="Grid View"
-              >
-                <FiGrid size={20} />
+            <div className="flex items-center gap-1 p-1 rounded-xl" style={{ backgroundColor: '#FAEEEB' }}>
+              <button onClick={() => setViewMode('grid')} className="p-2 rounded-lg transition-all" style={{ backgroundColor: viewMode === 'grid' ? '#1A0501' : 'transparent', color: viewMode === 'grid' ? '#D4AF37' : 'rgba(26,5,1,0.4)' }} title="Grid View">
+                <FiGrid size={18} />
               </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`p-2 rounded transition-all ${viewMode === 'list' ? 'text-white' : 'text-gray-600'}`}
-                style={viewMode === 'list' ? { backgroundColor: '#074F06' } : {}}
-                title="List View"
-              >
-                <FiList size={20} />
+              <button onClick={() => setViewMode('list')} className="p-2 rounded-lg transition-all" style={{ backgroundColor: viewMode === 'list' ? '#1A0501' : 'transparent', color: viewMode === 'list' ? '#D4AF37' : 'rgba(26,5,1,0.4)' }} title="List View">
+                <FiList size={18} />
               </button>
             </div>
           </div>
@@ -725,31 +746,21 @@ const Docs = () => {
 
         {/* Documents Display */}
         {docs.length === 0 ? (
-          <div className="text-center py-20">
-            <div className="inline-block p-8 rounded-full mb-6"
-              style={{
-                backgroundColor: 'rgba(159, 207, 159, 0.7)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)'
-              }}>
-              <FaFolderOpen size={64} style={{ color: '#074F06' }} />
+          <div className="text-center py-24">
+            <div className="inline-flex p-8 rounded-3xl mb-6" style={{ backgroundColor: '#1A0501' }}>
+              <FaFolderOpen size={56} style={{ color: '#D4AF37' }} />
             </div>
-            <h3 className="text-2xl font-semibold text-gray-700 mb-2">No Documents Yet</h3>
-            <p className="text-gray-500 mb-6">
-              {role !== "Student"
-                ? "Upload your first document to get started"
-                : "No documents have been uploaded for this class yet"}
+            <h3 className="text-xl font-black mb-2" style={{ color: '#1A0501' }}>No Documents Yet</h3>
+            <p className="text-sm mb-6" style={{ color: 'rgba(26,5,1,0.4)' }}>
+              {!isStudent ? 'Upload your first document to get started' : 'No documents have been uploaded for this class yet'}
             </p>
-            {role !== "Student" && (
+            {!isStudent && (
               <button
                 onClick={() => setUploadDoc(true)}
-                className="inline-flex items-center gap-2 px-6 py-3 text-white rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all transform hover:scale-105"
-                style={{ backgroundColor: '#074F06' }}
-                onMouseEnter={(e) => e.target.style.backgroundColor = '#053d05'}
-                onMouseLeave={(e) => e.target.style.backgroundColor = '#074F06'}
+                className="btn-action mx-auto"
+                style={{ backgroundColor: '#D4AF37', color: '#1A0501', display: 'inline-flex' }}
               >
-                <FaUpload size={18} />
-                Upload
+                <FaUpload size={16} /> Upload Document
               </button>
             )}
           </div>
@@ -765,52 +776,43 @@ const Docs = () => {
                     if (activeFilter === 'video') return doc.file_type?.startsWith('video');
                     return true;
                   })
-                  .map((doc) => (
+                  .map((doc, idx) => (
                     <div
                       key={doc.id}
-                      className="group cursor-pointer rounded-2xl shadow-xl hover:shadow-2xl transition-all duration-300 overflow-hidden border-0 relative bg-white"
+                      className="doc-card group cursor-pointer"
+                      style={{ animationDelay: `${idx * 50}ms`, boxShadow: '0 4px 20px rgba(26,5,1,0.06)' }}
                       onClick={() => {
                         if (doc.file_type.includes("pdf") || doc.file_type.startsWith("image") || doc.file_type.startsWith("video")) {
                           setPreviewId(doc.id);
                           setDocType(doc.file_type);
                         }
                       }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = '#074F06';
-                        e.currentTarget.style.transform = 'translateY(-4px)';
-                        e.currentTarget.style.backgroundColor = 'rgba(159, 207, 159, 0.9)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'rgba(7, 79, 6, 0.2)';
-                        e.currentTarget.style.transform = 'translateY(0)';
-                        e.currentTarget.style.backgroundColor = 'rgba(159, 207, 159, 0.7)';
-                      }}
                     >
-                      {/* Delete Button - Only for non-students */}
-                      {role !== "Student" && (
+                      {/* Top accent bar */}
+                      <div className="doc-accent h-1.5 w-full" style={{ backgroundColor: '#1A0501', transition: 'all 0.3s ease' }} />
+
+                      {/* Delete Button */}
+                      {!isStudent && (
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation(); // Prevent card click
-                            handleDeleteDoc(doc.id, doc.doc_title);
-                          }}
-                          className="absolute top-2 right-2 z-10 p-2.5 rounded-lg bg-red-600 text-white shadow-lg transition-all opacity-0 group-hover:opacity-100 hover:bg-red-700 hover:scale-110 border border-white/20"
+                          onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id, doc.doc_title); }}
+                          className="absolute top-4 right-4 z-10 p-2 rounded-lg bg-red-500 text-white transition-all opacity-0 group-hover:opacity-100 hover:bg-red-600 hover:scale-110"
                           title="Delete document"
                         >
-                          <FaTrash size={14} />
+                          <FaTrash size={12} />
                         </button>
                       )}
 
-                      {/* Icon/Preview */}
-                      <div className="h-48 flex items-center justify-center bg-white bg-opacity-50 overflow-hidden">
+                      {/* Preview */}
+                      <div className="h-44 flex items-center justify-center overflow-hidden" style={{ backgroundColor: '#FAEEEB' }}>
                         {renderFileThumbnail(doc)}
                       </div>
 
-                      {/* Document Info */}
-                      <div className="p-5 bg-white flex flex-col gap-1">
-                        <h3 className="font-bold text-[#1a1a1a] text-lg leading-tight truncate" title={doc.doc_title}>
+                      {/* Info */}
+                      <div className="p-4">
+                        <h3 className="font-black text-sm leading-tight truncate mb-1" style={{ color: '#1A0501' }} title={doc.doc_title}>
                           {doc.doc_title}
                         </h3>
-                        <p className="text-sm font-semibold text-gray-500">
+                        <p className="text-[9px] font-black uppercase tracking-wider" style={{ color: 'rgba(26,5,1,0.4)' }}>
                           {getFileTypeLabel(doc.file_type)}
                         </p>
                       </div>
@@ -832,37 +834,22 @@ const Docs = () => {
                   .map((doc) => (
                     <div
                       key={doc.id}
-                      className="group cursor-pointer rounded-xl shadow-md hover:shadow-xl transition-all duration-300 border"
-                      style={{
-                        backgroundColor: 'rgba(159, 207, 159, 0.7)',
-                        backdropFilter: 'blur(10px)',
-                        WebkitBackdropFilter: 'blur(10px)',
-                        borderColor: 'rgba(7, 79, 6, 0.2)'
-                      }}
+                      className="doc-list-item cursor-pointer"
                       onClick={() => {
                         if (doc.file_type.includes("pdf") || doc.file_type.startsWith("image") || doc.file_type.startsWith("video")) {
                           setPreviewId(doc.id);
                           setDocType(doc.file_type);
                         }
                       }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = '#074F06';
-                        e.currentTarget.style.backgroundColor = 'rgba(159, 207, 159, 0.9)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'rgba(7, 79, 6, 0.2)';
-                        e.currentTarget.style.backgroundColor = 'rgba(159, 207, 159, 0.7)';
-                      }}
                     >
                       <div className="flex items-center gap-4 p-4">
-                        <div className="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden border bg-white flex items-center justify-center">
+                        <div className="flex-shrink-0 w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center" style={{ backgroundColor: '#FAEEEB' }}>
                           {renderFileThumbnail(doc, true)}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <h3 className="font-semibold text-gray-800 truncate">{doc.doc_title}</h3>
-                          <p className="text-sm text-gray-600">{getFileTypeLabel(doc.file_type)}</p>
+                          <h3 className="font-black text-sm truncate" style={{ color: '#1A0501' }}>{doc.doc_title}</h3>
+                          <p className="text-[9px] font-black uppercase tracking-wider mt-0.5" style={{ color: 'rgba(26,5,1,0.4)' }}>{getFileTypeLabel(doc.file_type)}</p>
                         </div>
-
                       </div>
                     </div>
                   ))}
@@ -892,22 +879,15 @@ const Docs = () => {
 
         {/* Add Students Modal */}
         {showAddStudentsModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] overflow-hidden">
-              {/* Modal Header */}
-              <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between" style={{ backgroundColor: '#D5F2D5' }}>
-                <h2 className="text-2xl font-bold flex items-center gap-2" style={{ color: '#074F06' }}>
-                  <FaUserPlus size={24} />
+          <div className="fixed inset-0 flex items-center justify-center z-50 p-4" style={{ backgroundColor: 'rgba(26,5,1,0.5)', backdropFilter: 'blur(8px)' }}>
+            <div className="rounded-3xl shadow-2xl w-full max-w-2xl max-h-[80vh] overflow-hidden" style={{ backgroundColor: 'white' }}>
+              <div className="px-6 py-4 flex items-center justify-between" style={{ background: 'linear-gradient(135deg,#1A0501,#3d0c04)' }}>
+                <h2 className="text-lg font-black flex items-center gap-2 text-white uppercase tracking-tight">
+                  <FaUserPlus size={20} style={{ color: '#D4AF37' }} />
                   Add Students to Class
                 </h2>
-                <button
-                  onClick={() => {
-                    setShowAddStudentsModal(false);
-                    setSelectedStudents([]);
-                  }}
-                  className="p-2 hover:bg-white rounded-lg transition-colors"
-                >
-                  <FiX size={24} style={{ color: '#074F06' }} />
+                <button onClick={() => { setShowAddStudentsModal(false); setSelectedStudents([]); }} className="p-2 rounded-xl hover:bg-white/10 transition-colors" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  <FiX size={20} />
                 </button>
               </div>
 
@@ -930,9 +910,9 @@ const Docs = () => {
                   </div>
                 ) : (
                   <>
-                    <div className="mb-4 p-3 rounded-lg" style={{ backgroundColor: '#D5F2D5' }}>
-                      <p className="text-sm font-semibold" style={{ color: '#074F06' }}>
-                        Select students to add to this class ({selectedStudents.length} selected)
+                    <div className="mb-4 p-3 rounded-xl" style={{ backgroundColor: '#FAEEEB' }}>
+                      <p className="text-xs font-black uppercase tracking-wider" style={{ color: '#1A0501' }}>
+                        Select students to add to this class — {selectedStudents.length} selected
                       </p>
                     </div>
                     <div className="space-y-2">
@@ -942,7 +922,7 @@ const Docs = () => {
                           className="flex items-center gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:shadow-md"
                           style={{
                             borderColor: selectedStudents.includes(student.id) ? '#074F06' : '#e5e7eb',
-                            backgroundColor: selectedStudents.includes(student.id) ? '#D5F2D5' : 'white'
+                            backgroundColor: selectedStudents.includes(student.id) ? '#FAEEEB' : 'white'
                           }}
                         >
                           <input
@@ -972,25 +952,9 @@ const Docs = () => {
                 )}
               </div>
 
-              {/* Modal Footer */}
-              <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-end gap-3" style={{ backgroundColor: '#f9fafb' }}>
-                <button
-                  onClick={() => {
-                    setShowAddStudentsModal(false);
-                    setSelectedStudents([]);
-                  }}
-                  className="px-5 py-2 rounded-lg font-semibold text-gray-700 bg-gray-200 hover:bg-gray-300 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleAddSelectedStudents}
-                  disabled={selectedStudents.length === 0}
-                  className="px-5 py-2 rounded-lg font-semibold text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ backgroundColor: '#074F06' }}
-                  onMouseEnter={(e) => !e.target.disabled && (e.target.style.backgroundColor = '#053d05')}
-                  onMouseLeave={(e) => !e.target.disabled && (e.target.style.backgroundColor = '#074F06')}
-                >
+              <div className="px-6 py-4 border-t flex items-center justify-end gap-3" style={{ borderColor: 'rgba(26,5,1,0.06)', backgroundColor: '#FAEEEB' }}>
+                <button onClick={() => { setShowAddStudentsModal(false); setSelectedStudents([]); }} className="btn-action" style={{ backgroundColor: 'white', color: '#1A0501' }}>Cancel</button>
+                <button onClick={handleAddSelectedStudents} disabled={selectedStudents.length === 0} className="btn-action disabled:opacity-40 disabled:cursor-not-allowed" style={{ backgroundColor: '#D4AF37', color: '#1A0501' }}>
                   Add {selectedStudents.length > 0 && `(${selectedStudents.length})`} Student{selectedStudents.length !== 1 ? 's' : ''}
                 </button>
               </div>
@@ -1032,7 +996,7 @@ const Docs = () => {
                       This class doesn't have any students yet.
                     </p>
                     {/* Add Students button - Admin only */}
-                    {role === "admin" && (
+                    {isManagement && (
                       <button
                         onClick={() => {
                           setShowViewStudentsModal(false);
@@ -1057,7 +1021,7 @@ const Docs = () => {
                         }
                       </p>
                       {/* Delete mode toggle - Admin only */}
-                      {!deleteMode && role === "admin" && (
+                      {!deleteMode && isManagement && (
                         <button
                           onClick={toggleDeleteMode}
                           className="flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-white transition-all hover:shadow-md"
