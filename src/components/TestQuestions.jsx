@@ -3,17 +3,14 @@ import scoreAPI from "../entities/score.jsx";
 import { useParams, useNavigate } from "react-router-dom";
 import React, { useEffect, useState } from "react";
 import {
-  FiClock,
-  FiCheckCircle,
-  FiXCircle,
-  FiAlertCircle,
-  FiArrowLeft,
-  FiArrowRight,
-  FiAward,
-  FiBookmark
+  FiClock, FiCheckCircle, FiXCircle, FiAlertCircle,
+  FiArrowLeft, FiArrowRight, FiCheck, FiX, FiMenu, FiActivity
 } from "react-icons/fi";
-import { FaClipboardCheck } from "react-icons/fa";
 import { MdFlag } from "react-icons/md";
+
+const GOLD = '#D4AF37';
+const DARK = '#1A0501';
+const CREAM = '#FAEEEB';
 
 const TestQuestions = () => {
   const [questions, setQuestions] = useState([]);
@@ -27,7 +24,7 @@ const TestQuestions = () => {
   const [remainingSeconds, setRemainingSeconds] = useState(null);
   const [timerExpired, setTimerExpired] = useState(false);
   const [startedAt, setStartedAt] = useState(null);
-  const [showSidebar, setShowSidebar] = useState(true);
+  const [showSidebar, setShowSidebar] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResumed, setIsResumed] = useState(false);
 
@@ -35,67 +32,50 @@ const TestQuestions = () => {
   const student_id = localStorage.getItem("id");
   const navigate = useNavigate();
 
-  // Generate unique storage key for this test attempt
   const getStorageKey = (suffix) => `test_${testId}_${student_id}_${suffix}`;
 
-  // Check if test is already submitted and fetch results
   const checkIfSubmitted = async () => {
     try {
       const submittedFlag = localStorage.getItem(getStorageKey('submitted'));
       if (submittedFlag === 'true') {
-        // Test already submitted, fetch and show results
-        console.log('Test already submitted, fetching results...');
         await fetchSubmittedResults();
         return true;
       }
       return false;
     } catch (err) {
-      console.error('Error checking submission status:', err);
       return false;
     }
   };
 
-  // Fetch results for already submitted test
   const fetchSubmittedResults = async () => {
     try {
       setLoading(true);
       const res = await test.getQuestionsByTestId(testId);
-
       if (!res || !res.questions) {
-        console.error('No questions found');
         navigate('/student-dashboard');
         return;
       }
-
       setExamMeta(res);
       setQuestions(res.questions);
-
-      // Load saved answers and calculate score
       const savedAnswers = localStorage.getItem(getStorageKey('answers'));
       if (savedAnswers) {
         const answers = JSON.parse(savedAnswers);
         setUserAnswers(answers);
-
-        // Calculate score
         let result = 0;
         res.questions.forEach((q) => {
           if (answers[q.id] === q.answer) result++;
         });
         setScore(result);
       } else {
-        // No saved answers, redirect to dashboard
-        alert('No test data found. Redirecting to dashboard...');
         navigate('/student-dashboard');
       }
     } catch (err) {
-      console.error('Error fetching submitted results:', err);
       navigate('/student-dashboard');
     } finally {
       setLoading(false);
     }
   };
 
-  // Load saved state from localStorage
   const loadSavedState = () => {
     try {
       const savedAnswers = localStorage.getItem(getStorageKey('answers'));
@@ -104,243 +84,119 @@ const TestQuestions = () => {
       const savedCurrentIndex = localStorage.getItem(getStorageKey('currentIndex'));
 
       let hasState = false;
-      if (savedAnswers) {
-        setUserAnswers(JSON.parse(savedAnswers));
-        hasState = true;
-      }
+      if (savedAnswers) { setUserAnswers(JSON.parse(savedAnswers)); hasState = true; }
       if (savedReviewed) setReviewedQuestions(JSON.parse(savedReviewed));
       if (savedCurrentIndex) setCurrentIndex(parseInt(savedCurrentIndex));
-
-      if (hasState && savedStartTime) {
-        setIsResumed(true);
-      }
+      if (hasState && savedStartTime) setIsResumed(true);
 
       return savedStartTime ? new Date(savedStartTime) : null;
-    } catch (err) {
-      console.error('Error loading saved state:', err);
-      return null;
-    }
+    } catch (err) { return null; }
   };
 
-  // Save state to localStorage
   const saveState = () => {
     try {
       localStorage.setItem(getStorageKey('answers'), JSON.stringify(userAnswers));
       localStorage.setItem(getStorageKey('reviewed'), JSON.stringify(reviewedQuestions));
       localStorage.setItem(getStorageKey('currentIndex'), currentIndex.toString());
-    } catch (err) {
-      console.error('Error saving state:', err);
-    }
+    } catch (err) {}
   };
 
-  // Clear test state from localStorage (but keep answers for result display)
   const clearTestState = () => {
     try {
-      // DON'T remove answers - we need them to show results
-      // localStorage.removeItem(getStorageKey('answers'));
-
-      // Remove temporary state
       localStorage.removeItem(getStorageKey('reviewed'));
       localStorage.removeItem(getStorageKey('startTime'));
       localStorage.removeItem(getStorageKey('currentIndex'));
-
-      // Mark as submitted
       localStorage.setItem(getStorageKey('submitted'), 'true');
-    } catch (err) {
-      console.error('Error clearing state:', err);
-    }
+    } catch (err) {}
   };
 
   const startTest = async () => {
     try {
       setLoading(true);
-
-      // Check if already submitted
       const alreadySubmitted = await checkIfSubmitted();
-      if (alreadySubmitted) {
-        return;
-      }
+      if (alreadySubmitted) return;
 
       const res = await test.getQuestionsByTestId(testId);
-
-      if (!res || !res.questions) {
-        console.error("No questions found in response:", res);
-        setQuestions([]);
-        return;
-      }
+      if (!res || !res.questions) { setQuestions([]); return; }
 
       setExamMeta(res);
       setQuestions(res.questions);
 
       const map = {};
-      res.questions.forEach((q) => {
-        if (q && q.id) {
-          map[q.id] = q.answer;
-        }
-      });
+      res.questions.forEach((q) => { if (q && q.id) map[q.id] = q.answer; });
       setCorrectAnswers(map);
 
-      // Try to load saved state
       const savedStartTime = loadSavedState();
-
-      let actualStartTime;
-      if (savedStartTime) {
-        // Resuming test
-        actualStartTime = savedStartTime;
-        console.log('Resuming test from:', savedStartTime);
-      } else {
-        // Starting fresh
-        actualStartTime = new Date();
-        localStorage.setItem(getStorageKey('startTime'), actualStartTime.toISOString());
-        console.log('Starting new test at:', actualStartTime);
-      }
+      let actualStartTime = savedStartTime || new Date();
+      if (!savedStartTime) localStorage.setItem(getStorageKey('startTime'), actualStartTime.toISOString());
 
       setStartedAt(actualStartTime);
       handleExamTiming(res, actualStartTime);
     } catch (err) {
-      console.error("Error starting test:", err);
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   const handleExamTiming = (exam, startTime) => {
-
-
-    if (exam.exam_type === "UNTIMED") {
-      console.log('Test is UNTIMED, no timer set');
-      return;
-    }
-
+    if (exam.exam_type === "UNTIMED") return;
     if (exam.exam_type === "TIMED") {
       const totalSeconds = exam.duration_minutes * 60;
-
-      // Calculate elapsed time since start
       const now = new Date();
       const elapsedSeconds = Math.floor((now - startTime) / 1000);
       const remaining = Math.max(0, totalSeconds - elapsedSeconds);
 
-      console.log('Timer calculation:', {
-        duration_minutes: exam.duration_minutes,
-        totalSeconds,
-        elapsedSeconds,
-        remaining,
-        remainingMinutes: Math.floor(remaining / 60),
-        startTime: startTime.toISOString(),
-        now: now.toISOString()
-      });
-
       setRemainingSeconds(remaining);
-
-      // If time already expired, trigger auto-submit
       if (remaining <= 0) {
-        console.log('Time already expired, triggering auto-submit');
         setTimerExpired(true);
         setTimeout(() => submitTest(true), 100);
       }
-      return;
     }
   };
 
-  // Save state whenever answers or reviewed questions change
   useEffect(() => {
-    if (!loading && questions.length > 0) {
-      saveState();
-    }
+    if (!loading && questions.length > 0) saveState();
   }, [userAnswers, reviewedQuestions, currentIndex]);
 
   useEffect(() => {
     if (remainingSeconds === null) return;
-
     if (remainingSeconds <= 0) {
       setTimerExpired(true);
       submitTest(true);
       return;
     }
-
     const interval = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        const newValue = prev - 1;
-        if (newValue <= 0) {
-          clearInterval(interval);
-          return 0;
-        }
-        return newValue;
+      setRemainingSeconds(prev => {
+        if (prev - 1 <= 0) { clearInterval(interval); return 0; }
+        return prev - 1;
       });
     }, 1000);
-
     return () => clearInterval(interval);
   }, [remainingSeconds]);
 
-  useEffect(() => {
-    startTest();
-  }, [testId]);
+  useEffect(() => { startTest(); }, [testId]);
 
-  // Prevent Navigation Logic and Screenshot Prevention
   useEffect(() => {
     if (score !== null) return;
-
     const preventBack = () => {
       window.history.pushState(null, null, window.location.href);
-      alert("You cannot go back during an active test. Please complete and submit your test.");
+      alert("Test in progress. Please complete and submit your test.");
     };
-
     window.history.pushState(null, null, window.location.href);
     window.addEventListener("popstate", preventBack);
-
-    const preventReload = (e) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-
+    const preventReload = (e) => { e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", preventReload);
 
-    // Prevent screenshots and screen capture
     const preventScreenshot = (e) => {
-      // Prevent PrintScreen key
-      if (e.key === 'PrintScreen' || e.keyCode === 44) {
-        e.preventDefault();
-        alert('Screenshots are not allowed during the test!');
-        return false;
-      }
-
-      // Prevent Ctrl+Shift+S (Firefox screenshot)
-      if (e.ctrlKey && e.shiftKey && e.key === 'S') {
-        e.preventDefault();
-        alert('Screenshots are not allowed during the test!');
-        return false;
-      }
-
-      // Prevent Windows+Shift+S (Windows Snipping Tool)
-      if (e.key === 'Meta' && e.shiftKey && e.key === 'S') {
-        e.preventDefault();
-        alert('Screenshots are not allowed during the test!');
-        return false;
-      }
-
-      // Prevent Ctrl+P (Print)
-      if (e.ctrlKey && e.key === 'p') {
-        e.preventDefault();
-        alert('Printing is not allowed during the test!');
-        return false;
+      if (e.key === 'PrintScreen' || e.keyCode === 44 || (e.ctrlKey && e.shiftKey && e.key === 'S') || (e.key === 'Meta' && e.shiftKey && e.key === 'S') || (e.ctrlKey && e.key === 'p')) {
+        e.preventDefault(); alert('Screenshots/Printing disabled.'); return false;
       }
     };
-
-    // Prevent right-click context menu
-    const preventContextMenu = (e) => {
-      e.preventDefault();
-      alert('Right-click is disabled during the test!');
-      return false;
-    };
+    const preventContextMenu = (e) => { e.preventDefault(); return false; };
 
     document.addEventListener('keyup', preventScreenshot);
     document.addEventListener('keydown', preventScreenshot);
     document.addEventListener('contextmenu', preventContextMenu);
-
-    // Add CSS to prevent text selection
     document.body.style.userSelect = 'none';
     document.body.style.webkitUserSelect = 'none';
-    document.body.style.msUserSelect = 'none';
 
     return () => {
       window.removeEventListener("popstate", preventBack);
@@ -348,57 +204,23 @@ const TestQuestions = () => {
       document.removeEventListener('keyup', preventScreenshot);
       document.removeEventListener('keydown', preventScreenshot);
       document.removeEventListener('contextmenu', preventContextMenu);
-
-      // Restore text selection
       document.body.style.userSelect = '';
       document.body.style.webkitUserSelect = '';
-      document.body.style.msUserSelect = '';
     };
   }, [score]);
 
-  const handleAnswerChange = (qid, choice) => {
-    setUserAnswers((prev) => ({ ...prev, [qid]: choice }));
-  };
-
-  const toggleReview = (qid) => {
-    setReviewedQuestions((prev) => ({
-      ...prev,
-      [qid]: !prev[qid]
-    }));
-  };
+  const handleAnswerChange = (qid, choice) => { setUserAnswers(prev => ({ ...prev, [qid]: choice })); };
+  const toggleReview = (qid) => { setReviewedQuestions(prev => ({ ...prev, [qid]: !prev[qid] })); };
 
   const submitTest = async (autoSubmit = false) => {
-    // Prevent double submission
-    if (isSubmitting) {
-      console.log('Already submitting, ignoring duplicate call');
-      return;
-    }
-
+    if (isSubmitting) return;
     setIsSubmitting(true);
-
     try {
       let result = 0;
-
-      // Build correct answers map if not already built
       const correctMap = {};
-      questions.forEach((q) => {
-        if (q && q.id) {
-          correctMap[q.id] = q.answer;
-        }
-      });
+      questions.forEach((q) => { if (q && q.id) correctMap[q.id] = q.answer; });
       setCorrectAnswers(correctMap);
-
-      // Calculate score
-      questions.forEach((q) => {
-        if (userAnswers[q.id] === correctMap[q.id]) result++;
-      });
-
-      console.log('Submitting test:', {
-        score: result,
-        total: questions.length,
-        answers: userAnswers
-      });
-
+      questions.forEach((q) => { if (userAnswers[q.id] === correctMap[q.id]) result++; });
       setScore(result);
 
       await scoreAPI.postScore({
@@ -411,19 +233,8 @@ const TestQuestions = () => {
         answers: userAnswers,
       });
 
-      // Clear test state from localStorage after successful submission
       clearTestState();
-
-      if (autoSubmit) {
-        console.log('Test auto-submitted due to timer expiry');
-      } else {
-        console.log('Test submitted manually');
-      }
-
-      // Results will be shown because score is now set
-     
     } catch (error) {
-      console.error('Error submitting test:', error);
       alert('Failed to submit test. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -436,215 +247,141 @@ const TestQuestions = () => {
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const getScorePercentage = () => {
-    return Math.round((score / questions.length) * 100);
-  };
-
-  const getQuestionStatus = (questionId) => {
-    if (reviewedQuestions[questionId]) return 'review';
-    if (userAnswers[questionId]) return 'answered';
-    return 'unanswered';
-  };
-
-  const q = questions.length > 0 ? questions[currentIndex] : null;
-
-  // Loading State
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#f0fdf4' }}>
+      <div className="min-h-screen flex items-center justify-center bg-[#FBF7F5]">
+        <style>{`
+          @keyframes spin3d { from { transform: rotate3d(1,1,0,0deg); } to { transform: rotate3d(1,1,0,360deg); } }
+          .loader { width: 48px; height: 48px; border-radius: 50%; border: 3px solid rgba(26,5,1,0.1); border-top-color: #D4AF37; animation: spin3d 1s linear infinite; }
+        `}</style>
         <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-b-4 mx-auto mb-4" style={{ borderColor: '#074F06' }}></div>
-          <p className="text-lg font-semibold text-gray-700">Loading questions...</p>
+          <div className="loader mx-auto mb-4" />
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#1A0501]/40">Loading Assessment...</p>
         </div>
       </div>
     );
   }
 
-  // Timer Expired State
-  if (timerExpired) {
+  if (timerExpired && score === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: '#f0fdf4' }}>
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl p-8 text-center">
-          <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <FiClock size={40} className="text-red-600" />
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FBF7F5]" style={{ fontFamily: "'Inter', sans-serif" }}>
+        <div className="max-w-md w-full bg-white rounded-3xl border border-black/5 shadow-2xl p-8 text-center anim-slide-up">
+          <div className="w-16 h-16 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-red-100">
+            <FiClock size={28} className="text-red-500" />
           </div>
-          <h2 className="text-3xl font-bold text-red-600 mb-3">
-            Time's Up!
-          </h2>
-          <p className="text-gray-600 mb-6">
-            Your test has been automatically submitted.
-          </p>
-          <div className="p-4 bg-red-50 rounded-lg">
-            <p className="text-sm text-red-800">
-              Please wait while we process your results...
-            </p>
+          <h2 className="text-2xl font-black text-[#1A0501] mb-2 uppercase tracking-tight">Time's Up!</h2>
+          <p className="text-[10px] font-bold text-black/40 mb-8 uppercase tracking-widest">Test Auto-Submitted</p>
+          <div className="p-4 bg-[#FAEEEB] rounded-2xl border border-[#D4AF37]/20 flex items-center justify-center gap-3">
+             <FiActivity size={14} className="text-[#D4AF37] animate-spin" />
+             <p className="text-[9px] font-black uppercase tracking-widest text-[#1A0501]">Processing Results...</p>
           </div>
         </div>
       </div>
     );
   }
 
-  // Result Page
   if (score !== null) {
-    const percentage = getScorePercentage();
+    const percentage = Math.round((score / questions.length) * 100);
     const passed = score >= (examMeta?.pass_threshold || 5);
 
     return (
-      <div className="min-h-screen p-6" style={{ backgroundColor: '#f0fdf4' }}>
-        <div className="max-w-4xl mx-auto">
-          {/* Result Header */}
-          <div className="bg-white rounded-2xl shadow-2xl p-8 mb-6 text-center">
-            <div className={`w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-4 ${passed ? 'bg-green-100' : 'bg-red-100'
-              }`}>
-              {passed ? (
-                <FiCheckCircle size={48} className="text-green-600" />
-              ) : (
-                <FiXCircle size={48} className="text-red-600" />
-              )}
-            </div>
+      <div className="min-h-screen p-8 bg-[#FBF7F5]" style={{ fontFamily: "'Inter', sans-serif" }}>
+        <style>{`.anim-fade-in { animation: fadeIn 0.4s ease forwards; } @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }`}</style>
+        <div className="max-w-4xl mx-auto anim-fade-in">
+          
+          <div className="bg-white rounded-[2rem] border border-black/5 shadow-2xl overflow-hidden mb-8">
+             <div className="p-10 text-center relative overflow-hidden">
+                <div className="absolute inset-0 opacity-5" style={{ background: `radial-gradient(circle at 50% -20%, ${passed ? '#10b981' : '#ef4444'}, transparent)` }} />
+                
+                <div className={`w-20 h-20 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-xl ${passed ? 'bg-[#1A0501] text-[#D4AF37]' : 'bg-[#FAEEEB] text-red-500'}`}>
+                  {passed ? <FiCheckCircle size={36} /> : <FiXCircle size={36} />}
+                </div>
+                <h2 className="text-3xl font-black text-[#1A0501] mb-2 tracking-tight uppercase">{passed ? 'Assessment Passed' : 'Assessment Failed'}</h2>
+                <p className="text-[11px] font-black uppercase tracking-widest text-black/30 mb-10">{examMeta?.test_title}</p>
+                
+                <div className="grid grid-cols-3 gap-4 max-w-2xl mx-auto">
+                   <div className="bg-[#FAEEEB]/50 border border-black/5 rounded-2xl p-5">
+                      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-black/40 mb-2">Final Score</p>
+                      <p className="text-3xl font-black text-[#1A0501]">{score}<span className="text-base text-black/30">/{questions.length}</span></p>
+                   </div>
+                   <div className="bg-[#FAEEEB]/50 border border-black/5 rounded-2xl p-5">
+                      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-black/40 mb-2">Accuracy</p>
+                      <p className="text-3xl font-black text-[#1A0501]">{percentage}%</p>
+                   </div>
+                   <div className={`border rounded-2xl p-5 ${passed ? 'bg-[#10b981]/10 border-[#10b981]/20' : 'bg-red-50 border-red-100'}`}>
+                      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-black/40 mb-2">Status</p>
+                      <p className={`text-3xl font-black uppercase tracking-tight ${passed ? 'text-[#10b981]' : 'text-red-500'}`}>{passed ? 'PASS' : 'FAIL'}</p>
+                   </div>
+                </div>
 
-            <h2 className={`text-4xl font-bold mb-2 ${passed ? 'text-green-600' : 'text-red-600'}`}>
-              {passed ? '🎉 Congratulations!' : 'Test Completed'}
-            </h2>
-
-            <p className="text-gray-600 mb-6">
-              {passed ? 'You have passed the test!' : 'Keep practicing to improve your score'}
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-              <div className="p-4 rounded-xl" style={{ backgroundColor: '#D5F2D5' }}>
-                <p className="text-sm text-gray-600 mb-1">Your Score</p>
-                <p className="text-3xl font-bold" style={{ color: '#074F06' }}>
-                  {score} / {questions.length}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl" style={{ backgroundColor: '#D5F2D5' }}>
-                <p className="text-sm text-gray-600 mb-1">Percentage</p>
-                <p className="text-3xl font-bold" style={{ color: '#074F06' }}>
-                  {percentage}%
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl" style={{ backgroundColor: '#D5F2D5' }}>
-                <p className="text-sm text-gray-600 mb-1">Status</p>
-                <p className="text-3xl font-bold" style={{ color: passed ? '#10b981' : '#ef4444' }}>
-                  {passed ? 'Pass' : 'Fail'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => navigate('/student-dashboard')}
-              className="mt-6 px-10 py-3 text-white rounded-xl font-bold shadow-lg transition-all transform hover:scale-105"
-              style={{ backgroundColor: '#074F06' }}
-            >
-              Back to Dashboard
-            </button>
+                <button onClick={() => navigate('/student-dashboard')} className="mt-10 px-8 py-3.5 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-xl">
+                  Return to Dashboard
+                </button>
+             </div>
           </div>
 
-          {/* Answer Review */}
-          <div className="space-y-4">
-            <h3 className="text-2xl font-bold mb-4" style={{ color: '#074F06' }}>
-              Answer Review
-            </h3>
-
+          <div className="space-y-6">
+            <h3 className="text-xs font-black uppercase tracking-widest text-[#1A0501] pl-4 border-l-4 border-[#D4AF37]">Detailed Review</h3>
             {questions.map((q, idx) => {
-              const isCorrect = userAnswers[q.id] === q.answer;
+              const objAns = userAnswers[q.id];
+              const correct = objAns === q.answer;
 
               return (
-                <div
-                  key={q.id}
-                  className="bg-white rounded-xl shadow-lg p-6 border-2"
-                  style={{ borderColor: isCorrect ? '#10b981' : '#ef4444' }}
-                >
-                  <div className="flex items-start gap-4 mb-4">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${isCorrect ? 'bg-green-100' : 'bg-red-100'
-                      }`}>
-                      {isCorrect ? (
-                        <FiCheckCircle className="text-green-600" size={20} />
-                      ) : (
-                        <FiXCircle className="text-red-600" size={20} />
-                      )}
-                    </div>
-
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="font-bold text-gray-500">Q{idx + 1}.</span>
-                        <h4 className="text-lg font-semibold text-gray-800">{q.question_text}</h4>
+                <div key={q.id} className="bg-white rounded-3xl border border-black/5 shadow-sm p-6 lg:p-8 relative overflow-hidden">
+                   <div className={`absolute left-0 top-0 bottom-0 w-1 ${correct ? 'bg-[#10b981]' : 'bg-red-500'}`}/>
+                   <div className="flex items-start gap-5 mb-6">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-sm font-black ${correct ? 'bg-[#10b981] text-white shadow-lg shadow-[#10b981]/20' : 'bg-red-50 text-red-500'}`}>
+                         Q{idx + 1}
                       </div>
-                    </div>
-                  </div>
+                      <div className="flex-1 pt-2">
+                         <h4 className="text-sm font-bold text-[#1A0501] leading-relaxed mb-4">{q.question_text}</h4>
+                         <div className="space-y-2">
+                            {q.options?.length > 0 && q.options.map(opt => {
+                               const isCorrectOpt = opt.key === q.answer;
+                               const isChosenOpt = objAns === opt.key;
+                               let stClass = "bg-[#FAEEEB]/30 border-transparent text-[#1A0501]/60";
+                               let Icon = null;
+                               
+                               if (isCorrectOpt) {
+                                  stClass = "bg-[#10b981]/10 border-[#10b981]/30 text-[#059669] font-bold";
+                                  Icon = <FiCheck className="text-[#10b981]"/>;
+                               } else if (isChosenOpt) {
+                                  stClass = "bg-red-50 border-red-200 text-red-600 font-bold";
+                                  Icon = <FiX className="text-red-500"/>;
+                               }
 
-                  {/* MCQ Options */}
-                  {q.options?.length > 0 && (
-                    <div className="space-y-2 ml-14">
-                      {q.options.map((opt) => {
-                        const isCorrectOption = opt.key === q.answer;
-                        const isChosenOption = userAnswers[q.id] === opt.key;
+                               return (
+                                  <div key={opt.option_id} className={`p-4 rounded-2xl border flex items-center gap-3 transition-all ${stClass}`}>
+                                     <div className="w-5 flex justify-center">{Icon}</div>
+                                     <span className="text-xs"><strong>{opt.key})</strong> {opt.value}</span>
+                                  </div>
+                               );
+                            })}
+                            
+                            {q.question_type === "tf" && ["True", "False"].map(val => {
+                               const isCorrectOpt = q.answer === val;
+                               const isChosenOpt = objAns === val;
+                               let stClass = "bg-[#FAEEEB]/30 border-transparent text-[#1A0501]/60";
+                               let Icon = null;
+                               
+                               if (isCorrectOpt) {
+                                  stClass = "bg-[#10b981]/10 border-[#10b981]/30 text-[#059669] font-bold";
+                                  Icon = <FiCheck className="text-[#10b981]"/>;
+                               } else if (isChosenOpt) {
+                                  stClass = "bg-red-50 border-red-200 text-red-600 font-bold";
+                                  Icon = <FiX className="text-red-500"/>;
+                               }
 
-                        let bgColor = 'bg-gray-50';
-                        let borderColor = 'border-gray-200';
-                        let textColor = 'text-gray-700';
-
-                        if (isCorrectOption) {
-                          bgColor = 'bg-green-50';
-                          borderColor = 'border-green-400';
-                          textColor = 'text-green-800';
-                        } else if (isChosenOption && !isCorrectOption) {
-                          bgColor = 'bg-red-50';
-                          borderColor = 'border-red-400';
-                          textColor = 'text-red-800';
-                        }
-
-                        return (
-                          <div
-                            key={opt.option_id}
-                            className={`p-3 rounded-lg border-2 ${bgColor} ${borderColor} ${textColor} flex items-center gap-2`}
-                          >
-                            {isCorrectOption && <FiCheckCircle className="text-green-600" size={16} />}
-                            {isChosenOption && !isCorrectOption && <FiXCircle className="text-red-600" size={16} />}
-                            <span><strong>{opt.key})</strong> {opt.value}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* True/False */}
-                  {q.question_type === "tf" && (
-                    <div className="space-y-2 ml-14">
-                      {["True", "False"].map((val) => {
-                        const isCorrectOption = q.answer === val;
-                        const isChosenOption = userAnswers[q.id] === val;
-
-                        let bgColor = 'bg-gray-50';
-                        let borderColor = 'border-gray-200';
-                        let textColor = 'text-gray-700';
-
-                        if (isCorrectOption) {
-                          bgColor = 'bg-green-50';
-                          borderColor = 'border-green-400';
-                          textColor = 'text-green-800';
-                        } else if (isChosenOption && !isCorrectOption) {
-                          bgColor = 'bg-red-50';
-                          borderColor = 'border-red-400';
-                          textColor = 'text-red-800';
-                        }
-
-                        return (
-                          <div
-                            key={val}
-                            className={`p-3 rounded-lg border-2 ${bgColor} ${borderColor} ${textColor} flex items-center gap-2`}
-                          >
-                            {isCorrectOption && <FiCheckCircle className="text-green-600" size={16} />}
-                            {isChosenOption && !isCorrectOption && <FiXCircle className="text-red-600" size={16} />}
-                            <span>{val}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                               return (
+                                  <div key={val} className={`p-4 rounded-xl border flex items-center gap-3 transition-all ${stClass}`}>
+                                     <div className="w-5 flex justify-center">{Icon}</div>
+                                     <span className="text-xs">{val}</span>
+                                  </div>
+                               );
+                            })}
+                         </div>
+                      </div>
+                   </div>
                 </div>
               );
             })}
@@ -654,266 +391,164 @@ const TestQuestions = () => {
     );
   }
 
-  // Test Taking UI
   const answeredCount = Object.keys(userAnswers).length;
   const reviewedCount = Object.keys(reviewedQuestions).filter(k => reviewedQuestions[k]).length;
-  const progress = ((currentIndex + 1) / questions.length) * 100;
+  const progressPercent = ((currentIndex) / (questions.length || 1)) * 100;
+  const q = questions.length > 0 ? questions[currentIndex] : null;
 
   return (
-    <div className="min-h-screen flex relative" style={{ backgroundColor: '#f0fdf4' }}>
-      {/* Question Navigation Sidebar */}
-      <div className={`${showSidebar ? 'w-72' : 'w-0'} transition-all duration-300 bg-white shadow-xl overflow-hidden flex flex-col`}>
-        <div className="p-6 border-b border-gray-200">
-          <h3 className="text-lg font-bold mb-2" style={{ color: '#074F06' }}>Question Navigator</h3>
-          <div className="space-y-2 text-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-4 h-4 rounded bg-green-500"></div>
-              <span className="text-gray-600">Answered ({answeredCount})</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-4 h-4 rounded bg-red-500"></div>
-              <span className="text-gray-600">Not Answered ({questions.length - answeredCount})</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-4 h-4 rounded bg-purple-500"></div>
-              <span className="text-gray-600">Marked for Review ({reviewedCount})</span>
-            </div>
+    <div className="h-screen w-screen flex bg-[#FBF7F5] overflow-hidden" style={{ fontFamily: "'Inter', sans-serif" }}>
+       
+       <aside className={`flex flex-col bg-[#1A0501] transition-all duration-300 ${showSidebar ? 'w-72' : 'w-0 opacity-0'} overflow-hidden relative z-20`}>
+          <div className="p-6 border-b border-white/5">
+             <h3 className="text-[10px] font-black uppercase tracking-widest text-[#D4AF37] mb-6 pt-2">Question Grid</h3>
+             <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-3 text-[9px] font-black uppercase tracking-widest text-white/50"><div className="w-2 h-2 rounded-full bg-[#D4AF37]"/> Answered ({answeredCount})</div>
+                <div className="flex items-center gap-3 text-[9px] font-black uppercase tracking-widest text-white/50"><div className="w-2 h-2 rounded-full bg-white/10"/> Pending ({questions.length - answeredCount})</div>
+                <div className="flex items-center gap-3 text-[9px] font-black uppercase tracking-widest text-white/50"><div className="w-2 h-2 rounded-full bg-[#10b981]"/> Reviewing ({reviewedCount})</div>
+             </div>
           </div>
-        </div>
+          <div className="flex-1 overflow-y-auto p-5">
+             <div className="grid grid-cols-4 gap-2.5">
+                {questions.map((question, idx) => {
+                   let bg = "bg-white/5 text-white/40 hover:bg-white/10 border-transparent";
+                   if (userAnswers[question.id]) bg = "bg-[#D4AF37] text-[#1A0501] border-[#D4AF37] font-black shadow-lg";
+                   if (reviewedQuestions[question.id]) bg = "bg-[#10b981] text-white border-[#10b981] shadow-lg font-black";
+                   
+                   const isActive = currentIndex === idx;
 
-        <div className="flex-1 overflow-y-auto p-4">
-          <div className="grid grid-cols-5 gap-2">
-            {questions.map((question, idx) => {
-              const status = getQuestionStatus(question.id);
-              let bgColor = 'bg-red-500';
-              if (status === 'answered') bgColor = 'bg-green-500';
-              if (status === 'review') bgColor = 'bg-purple-500';
-
-              return (
-                <button
-                  key={question.id}
-                  onClick={() => setCurrentIndex(idx)}
-                  className={`w-10 h-10 rounded-lg font-bold text-white transition-all hover:scale-110 ${bgColor} ${currentIndex === idx ? 'ring-4 ring-offset-2 ring-blue-400' : ''
-                    }`}
-                >
-                  {idx + 1}
-                </button>
-              );
-            })}
+                   return (
+                      <button key={question.id} onClick={() => setCurrentIndex(idx)}
+                         className={`w-full aspect-square rounded-xl border flex items-center justify-center text-[10px] font-bold transition-all ${bg} ${isActive ? 'ring-2 ring-white ring-offset-2 ring-offset-[#1A0501] scale-110 z-10' : ''}`}>
+                         {idx + 1}
+                      </button>
+                   );
+                })}
+             </div>
           </div>
-        </div>
-      </div>
+       </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 p-6 overflow-y-auto">
-        <div className="max-w-4xl mx-auto">
-          {/* Resumed Test Notification */}
-          {isResumed && !score && (
-            <div className="mb-4 bg-blue-50 border-l-4 border-blue-500 p-4 rounded-lg">
-              <div className="flex items-center gap-2">
-                <FiAlertCircle className="text-blue-600" size={20} />
-                <div>
-                  <p className="font-semibold text-blue-800">Test Resumed</p>
-                  <p className="text-sm text-blue-700">Your previous progress has been restored. Continue from where you left off.</p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Header */}
-          <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setShowSidebar(!showSidebar)}
-                  className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-                  style={{ color: '#074F06' }}
-                >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                  </svg>
+       <main className="flex-1 flex flex-col relative z-10 overflow-hidden">
+          
+          <header className="px-6 lg:px-10 py-5 flex items-center justify-between border-b border-black/5 bg-white">
+             <div className="flex items-center gap-4">
+                <button onClick={() => setShowSidebar(!showSidebar)} className="w-10 h-10 rounded-xl bg-[#FAEEEB] flex items-center justify-center text-[#1A0501] hover:bg-[#1A0501] hover:text-[#D4AF37] transition-all">
+                   {showSidebar ? <FiX size={16}/> : <FiMenu size={16}/>}
                 </button>
-                <div className="p-3 rounded-lg" style={{ backgroundColor: '#074F06' }}>
-                  <FaClipboardCheck className="text-white" size={24} />
-                </div>
                 <div>
-                  <h1 className="text-2xl font-bold" style={{ color: '#074F06' }}>
-                    {examMeta?.test_title || 'Test'}
-                  </h1>
-                  <p className="text-sm text-gray-600">
-                    {examMeta?.exam_type} • {questions.length} Questions
-                  </p>
+                   <h1 className="text-sm font-black text-[#1A0501] uppercase tracking-tight">{examMeta?.test_title || 'Assessment'}</h1>
+                   <p className="text-[9px] font-black uppercase tracking-widest text-black/30 mt-0.5">{examMeta?.exam_type} • {questions.length} Items</p>
                 </div>
-              </div>
+             </div>
 
-              {/* Timer */}
-              {remainingSeconds !== null && (
-                <div className={`flex items-center gap-2 px-4 py-2 rounded-lg ${remainingSeconds < 300 ? 'bg-red-100' : 'bg-blue-100'
-                  }`}>
-                  <FiClock size={20} className={remainingSeconds < 300 ? 'text-red-600' : 'text-blue-600'} />
-                  <span className={`text-lg font-bold ${remainingSeconds < 300 ? 'text-red-600' : 'text-blue-600'
-                    }`}>
-                    {formatTime(remainingSeconds)}
+             {remainingSeconds !== null && (
+               <div className={`px-5 py-2.5 rounded-xl border flex items-center gap-3 shadow-sm transition-colors ${remainingSeconds < 300 ? 'bg-red-50 border-red-100' : 'bg-[#1A0501] border-transparent'}`}>
+                  <FiClock size={14} className={remainingSeconds < 300 ? 'text-red-500' : 'text-[#D4AF37]'} />
+                  <span className={`text-xs font-black tracking-wider ${remainingSeconds < 300 ? 'text-red-500' : 'text-[#FAEEEB]'}`}>
+                     {formatTime(remainingSeconds)}
                   </span>
-                </div>
-              )}
-            </div>
+               </div>
+             )}
+          </header>
 
-            {/* Progress Bar */}
-            <div className="mb-2">
-              <div className="flex justify-between text-sm text-gray-600 mb-2">
-                <span>Question {currentIndex + 1} of {questions.length}</span>
-                <span>{answeredCount} answered • {reviewedCount} marked</span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-3">
-                <div
-                  className="h-3 rounded-full transition-all duration-300"
-                  style={{
-                    width: `${progress}%`,
-                    backgroundColor: '#074F06'
-                  }}
-                ></div>
-              </div>
-            </div>
+          <div className="h-1 bg-[#FAEEEB]">
+             <div className="h-full bg-[#D4AF37] transition-all duration-500 ease-out" style={{ width: `${progressPercent}%` }}/>
           </div>
 
-          {/* Question Card */}
-          <div className="bg-white rounded-2xl shadow-lg p-8 mb-6">
-            <div className="mb-6">
-              {q && (
-                <div className="flex items-start gap-3 mb-4">
-                  <div className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg flex-shrink-0"
-                    style={{ backgroundColor: '#074F06' }}>
-                    {currentIndex + 1}
-                  </div>
-                  <div className="flex-1">
-                    <h2 className="text-xl font-semibold text-gray-800 mb-3">
-                      {q.question_text}
-                    </h2>
-                    {!userAnswers[q.id] && (
-                      <div className="flex items-center gap-2 text-amber-600 bg-amber-50 px-4 py-2 rounded-lg">
-                        <FiAlertCircle size={16} />
-                        <span className="text-sm font-medium">Please select an answer</span>
+          <div className="flex-1 overflow-y-auto p-6 lg:p-10 relative">
+             <div className="max-w-3xl mx-auto w-full">
+                
+                {isResumed && !score && (
+                   <div className="mb-6 p-4 rounded-xl bg-[#FAEEEB] border border-[#D4AF37]/30 flex items-center gap-3">
+                      <FiAlertCircle className="text-[#D4AF37]" size={16}/>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-[#1A0501]">Session Restored</p>
+                   </div>
+                )}
+
+                <div className="bg-white rounded-[2rem] border border-black/5 shadow-xl p-8 lg:p-12 min-h-[50vh] flex flex-col">
+                   {q ? (
+                      <>
+                         <div className="flex items-center gap-4 mb-8">
+                            <div className="w-12 h-12 rounded-2xl bg-[#1A0501] text-[#D4AF37] flex items-center justify-center font-black text-sm shadow-xl">
+                               {currentIndex + 1}
+                            </div>
+                            <span className="text-[9px] font-black uppercase tracking-widest text-black/20">Question {currentIndex + 1} of {questions.length}</span>
+                         </div>
+                         
+                         <h2 className="text-lg lg:text-xl font-bold text-[#1A0501] leading-relaxed mb-10 flex-shrink-0">
+                            {q.question_text}
+                         </h2>
+
+                         <div className="flex-1 space-y-4">
+                            {q.options?.length > 0 && q.options.map((opt) => {
+                               const selected = userAnswers[q.id] === opt.key;
+                               return (
+                                  <label key={opt.option_id} 
+                                     onClick={() => handleAnswerChange(q.id, opt.key)}
+                                     className={`flex items-center p-5 rounded-2xl border-2 cursor-pointer transition-all ${selected ? 'border-[#D4AF37] bg-[#FAEEEB]/30' : 'border-black/5 hover:border-[#D4AF37]/40 hover:bg-black/[0.02]'}`}>
+                                     <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center mr-4 transition-all ${selected ? 'border-[#1A0501]' : 'border-black/20'}`}>
+                                        {selected && <div className="w-2.5 h-2.5 rounded-full bg-[#1A0501]"/>}
+                                     </div>
+                                     <span className="flex-1 text-sm font-medium text-[#1A0501]">
+                                        <strong className="mr-2 text-black/40">{opt.key})</strong> {opt.value}
+                                     </span>
+                                  </label>
+                               );
+                            })}
+
+                            {q.question_type === "tf" && ["True", "False"].map((val) => {
+                               const selected = userAnswers[q.id] === val;
+                               return (
+                                  <label key={val} 
+                                     onClick={() => handleAnswerChange(q.id, val)}
+                                     className={`flex items-center p-5 rounded-2xl border-2 cursor-pointer transition-all ${selected ? 'border-[#D4AF37] bg-[#FAEEEB]/30' : 'border-black/5 hover:border-[#D4AF37]/40 hover:bg-black/[0.02]'}`}>
+                                     <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center mr-4 transition-all ${selected ? 'border-[#1A0501]' : 'border-black/20'}`}>
+                                        {selected && <div className="w-2.5 h-2.5 rounded-full bg-[#1A0501]"/>}
+                                     </div>
+                                     <span className="flex-1 text-sm font-bold text-[#1A0501]">{val}</span>
+                                  </label>
+                               );
+                            })}
+                         </div>
+                      </>
+                   ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center">
+                         <FiAlertCircle size={40} className="text-black/10 mb-4"/>
+                         <p className="text-[10px] font-black uppercase tracking-widest text-black/30">No active content</p>
                       </div>
-                    )}
-                  </div>
+                   )}
                 </div>
-              )}
-            </div>
 
-            {/* Options */}
-            <div className="space-y-3">
-              {q && q.options?.length > 0 &&
-                q.options.map((opt) => (
-                  <label
-                    key={opt.option_id}
-                    className={`flex items-center p-4 border-2 rounded-xl cursor-pointer transition-all ${userAnswers[q.id] === opt.key
-                      ? 'border-green-500 bg-green-50'
-                      : 'border-gray-200 hover:border-green-300 hover:bg-gray-50'
-                      }`}
-                  >
-                    <input
-                      type="radio"
-                      className="mr-4 w-5 h-5 cursor-pointer"
-                      style={{ accentColor: '#074F06' }}
-                      checked={userAnswers[q.id] === opt.key}
-                      onChange={() => handleAnswerChange(q.id, opt.key)}
-                    />
-                    <span className="flex-1">
-                      <strong className="mr-2">{opt.key})</strong>
-                      {opt.value}
-                    </span>
-                    {userAnswers[q.id] === opt.key && (
-                      <FiCheckCircle className="text-green-600" size={20} />
-                    )}
-                  </label>
-                ))}
+                <div className="mt-8 flex items-center justify-between">
+                   <button onClick={() => setCurrentIndex(currentIndex - 1)} disabled={currentIndex === 0}
+                      className={`px-6 py-3.5 flex items-center gap-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${currentIndex === 0 ? 'bg-black/5 text-black/20 cursor-not-allowed' : 'bg-white text-[#1A0501] border border-black/5 hover:bg-[#1A0501] hover:text-[#D4AF37] shadow-sm'}`}>
+                      <FiArrowLeft size={14}/> Previous
+                   </button>
 
-              {/* True/False */}
-              {q && q.question_type === "tf" && (
-                <>
-                  {["True", "False"].map((val) => (
-                    <label
-                      key={val}
-                      className={`flex items-center p-4 border-2 rounded-xl cursor-pointer transition-all ${userAnswers[q.id] === val
-                        ? 'border-green-500 bg-green-50'
-                        : 'border-gray-200 hover:border-green-300 hover:bg-gray-50'
-                        }`}
-                    >
-                      <input
-                        type="radio"
-                        className="mr-4 w-5 h-5 cursor-pointer"
-                        style={{ accentColor: '#074F06' }}
-                        checked={userAnswers[q.id] === val}
-                        onChange={() => handleAnswerChange(q.id, val)}
-                      />
-                      <span className="flex-1 font-medium">{val}</span>
-                      {userAnswers[q.id] === val && (
-                        <FiCheckCircle className="text-green-600" size={20} />
-                      )}
-                    </label>
-                  ))}
-                </>
-              )}
+                   {q && (
+                      <button onClick={() => toggleReview(q.id)}
+                         className={`px-6 py-3.5 flex items-center gap-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-sm ${reviewedQuestions[q.id] ? 'bg-[#10b981] text-white' : 'bg-white text-black/40 border border-black/5 hover:text-[#1A0501]'}`}>
+                         <MdFlag size={14}/> {reviewedQuestions[q.id] ? 'Marked' : 'Review Later'}
+                      </button>
+                   )}
 
-              {!q && (
-                <div className="text-center py-10">
-                  <FiAlertCircle size={48} className="mx-auto text-gray-400 mb-4" />
-                  <p className="text-gray-500">No questions found for this test.</p>
+                   {currentIndex < questions.length - 1 ? (
+                      <button onClick={() => setCurrentIndex(currentIndex + 1)}
+                         className="px-8 py-3.5 bg-[#1A0501] text-[#D4AF37] flex items-center gap-2 rounded-xl text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-xl">
+                         Next <FiArrowRight size={14}/>
+                      </button>
+                   ) : (
+                      <button onClick={() => submitTest(false)} disabled={isSubmitting}
+                         className="px-8 py-3.5 bg-[#10b981] text-white flex items-center gap-2 rounded-xl text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-xl disabled:opacity-50">
+                         {isSubmitting ? <FiActivity size={14} className="animate-spin"/> : <FiCheck size={14}/>}
+                         Finish & Submit
+                      </button>
+                   )}
                 </div>
-              )}
-            </div>
+
+             </div>
           </div>
-
-          {/* Navigation */}
-          <div className="flex justify-between items-center gap-4">
-            <button
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex(currentIndex - 1)}
-              className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${currentIndex === 0
-                ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                : "bg-white text-gray-700 hover:bg-gray-50 shadow-md hover:shadow-lg"
-                }`}
-            >
-              <FiArrowLeft size={18} />
-              Previous
-            </button>
-
-            {/* Mark as Review Button */}
-            {q && (
-              <button
-                onClick={() => toggleReview(q.id)}
-                className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all shadow-md hover:shadow-lg ${reviewedQuestions[q.id]
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-white text-purple-600 border-2 border-purple-600'
-                  }`}
-              >
-                <MdFlag size={18} />
-                {reviewedQuestions[q.id] ? 'Marked for Review' : 'Mark for Review'}
-              </button>
-            )}
-
-            {currentIndex < questions.length - 1 ? (
-              <button
-                onClick={() => setCurrentIndex(currentIndex + 1)}
-                className="flex items-center gap-2 px-6 py-3 text-white rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all transform hover:scale-105"
-                style={{ backgroundColor: '#074F06' }}
-              >
-                Next
-                <FiArrowRight size={18} />
-              </button>
-            ) : (
-              <button
-                onClick={submitTest}
-                className="flex items-center gap-2 px-8 py-3 bg-green-600 text-white rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all transform hover:scale-105 hover:bg-green-700"
-              >
-                <FiCheckCircle size={20} />
-                Submit Test
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+       </main>
     </div>
   );
 };

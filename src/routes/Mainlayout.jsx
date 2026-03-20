@@ -31,11 +31,11 @@ export default function MainLayout() {
     return <Navigate to="/" replace />;
   }
 
-  const isAdminDashboard = ['/dashboard', '/super-admin-dashboard', '/examiner-dashboard'].includes(location.pathname);
-  const isStudentDashboard = location.pathname === '/student-dashboard' || location.pathname === '/as';
+  const isDashboard = ['/dashboard', '/super-admin-dashboard', '/examiner-dashboard', '/student-dashboard', '/as'].includes(location.pathname);
+  const isUnifiedView = location.pathname === '/classes' || location.pathname === '/test-maker' || location.pathname === '/scores' || location.pathname.includes('/docs') || location.pathname.includes('/review');
   const isTestPage = location.pathname.endsWith('/questions');
 
-  const hideHeader = isTestPage || isStudentDashboard || isAdminDashboard;
+  const hideHeader = isTestPage || isDashboard || isUnifiedView;
 
   return (
     <div className={`w-screen h-screen flex flex-col text-black overflow-hidden ${hideHeader ? 'bg-[#1A0501]' : 'bg-gradient-to-br from-green-50 to-green-100'}`}>

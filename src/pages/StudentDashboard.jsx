@@ -144,7 +144,7 @@ export default function StudentDashboard() {
             }}>
               <span style={{ color: "#1A0501", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>M</span>
             </div>
-            <span style={{ fontSize: 14, fontWeight: 800, color: "#fff", letterSpacing: "-.02em" }}>VR-MaRS Portal</span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: "#fff", letterSpacing: "-.02em" }}>Exam Portal</span>
           </div>
 
           {/* Quick Links */}

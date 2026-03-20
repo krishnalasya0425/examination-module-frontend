@@ -87,18 +87,21 @@
   @apply w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition-all;
 }
 
-/* Navbar link styles */
+/* Navbar link styles — floating dark brown theme */
 .nav-link-inactive {
-  color: white;
+  color: rgba(255,255,255,0.65);
 }
 
 .nav-link-inactive:hover {
-  background-color: #D5F2D5 !important;
-  color: #074F06 !important;
+  background-color: rgba(255,255,255,0.1) !important;
+  color: white !important;
 }
 
 .nav-link-active {
-  color: #074F06 !important;
+  background-color: #D4AF37 !important;
+  color: #1A0501 !important;
+  font-weight: 900;
+  box-shadow: 0 4px 14px rgba(212,175,55,0.4);
 }
 
 /* ============================================

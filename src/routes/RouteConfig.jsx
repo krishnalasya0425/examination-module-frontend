@@ -23,13 +23,13 @@ import SubtopicsPage from "../components/SubtopicsPageProgress";
 // ──────────────────────────────────────────────────────────────────────────────
 
 const MANAGEMENT = ['SuperAdmin', 'Admin'];
-const STAFF      = ['SuperAdmin', 'Admin', 'Instructor', 'Examiner'];
-const ALL_AUTH   = ['SuperAdmin', 'Admin', 'Instructor', 'Examiner', 'User'];
+const STAFF = ['SuperAdmin', 'Admin', 'Instructor', 'Examiner'];
+const ALL_AUTH = ['SuperAdmin', 'Admin', 'Instructor', 'Examiner', 'User'];
 
 // Legacy role names (kept for backward-compat during transition)
-const LEGACY_ADMIN  = [...MANAGEMENT, 'admin'];
-const LEGACY_STAFF  = [...STAFF, 'Instructor'];
-const LEGACY_ALL    = [...ALL_AUTH, 'Student'];
+const LEGACY_ADMIN = [...MANAGEMENT, 'admin'];
+const LEGACY_STAFF = [...STAFF, 'Instructor'];
+const LEGACY_ALL = [...ALL_AUTH, 'Student'];
 
 const routesConfig = [
   // Public routes (no role restriction)
