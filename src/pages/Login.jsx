@@ -292,7 +292,7 @@ export default function Login() {
                   alignItems: 'center', justifyContent: 'center',
                   marginBottom: 20,
                 }}>
-                  <span style={{ color: '#fff', fontWeight: 800, fontSize: 11, letterSpacing: 1 }}>MR</span>
+                  <span style={{ color: '#fff', fontWe                    ight: 800, fontSize: 11, letterSpacing: 1 }}>MR</span>
                 </div> */}
                 <h1 style={{
                   fontSize: 22, fontWeight: 700, color: '#1A0501',

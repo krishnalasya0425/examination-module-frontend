@@ -338,7 +338,7 @@ const ClassWiseScore = () => {
                                                             </button>
                                                             <button
                                                                 disabled={!attempted}
-                                                                onClick={() => navigate(`/review/${testSetResults.test_set_id}/${student.student_id}`)}
+                                                                onClick={() => navigate(`/review/${selectedSetId}/${student.student_id}`)}
                                                                 className="px-4 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all hover:scale-105 disabled:opacity-50 disabled:hover:scale-100"
                                                                 style={{ backgroundColor: DARK, color: GOLD }}
                                                             >

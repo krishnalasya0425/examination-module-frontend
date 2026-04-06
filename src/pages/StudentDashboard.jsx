@@ -361,9 +361,31 @@ export default function StudentDashboard() {
                             <span style={{ fontSize: 11, fontWeight: 800, color: sp >= 50 ? "#16A34A" : "#DC2626" }}>{sp}% Correct</span>
                           )}
                         </div>
-                        <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#9a8e88", fontWeight: 500 }}>
+                        <div style={{ display: "flex", gap: 8, fontSize: 11, color: "#9a8e88", fontWeight: 500, alignItems: "center", flexWrap: "wrap" }}>
                           <span style={{ display: "flex", alignItems: "center", gap: 4 }}><FiClipboard size={12} />{t.total_questions} Questions</span>
-                          {t.exam_type && <span style={{ display: "flex", alignItems: "center", gap: 4 }}><FiClock size={12} />{t.exam_type.replace('_', ' ')}</span>}
+                          {t.exam_type === "TIMED" ? (
+                            <span style={{
+                              display: "inline-flex", alignItems: "center", gap: 5,
+                              padding: "3px 10px", borderRadius: 20,
+                              background: "linear-gradient(135deg,#fff8e1,#fff3cd)",
+                              border: "1px solid #f59e0b",
+                              fontSize: 10, fontWeight: 800, color: "#b45309",
+                              letterSpacing: ".04em",
+                            }}>
+                              <FiClock size={10} style={{ color: "#f59e0b" }} />
+                              TIMED{t.duration ? ` · ${t.duration} min` : ""}
+                            </span>
+                          ) : (
+                            <span style={{
+                              display: "inline-flex", alignItems: "center", gap: 5,
+                              padding: "3px 10px", borderRadius: 20,
+                              background: "#f0fdf4", border: "1px solid #86efac",
+                              fontSize: 10, fontWeight: 800, color: "#15803d",
+                              letterSpacing: ".04em",
+                            }}>
+                              ✓ UNTIMED
+                            </span>
+                          )}
                         </div>
                       </div>
 

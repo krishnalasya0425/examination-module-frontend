@@ -29,6 +29,10 @@ const Docs = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showViewStudentsModal, setShowViewStudentsModal] = useState(false);
   const [classStudents, setClassStudents] = useState([]);
+  const [allStudents, setAllStudents] = useState([]);   // all students in system
+  const [studentSearch, setStudentSearch] = useState("");   // search in add-student list
+  const [studentTab, setStudentTab] = useState("current"); // 'current' | 'add'
+  const [studentActionMsg, setStudentActionMsg] = useState("");
   const [showLaunchModal, setShowLaunchModal] = useState(false);
   const [launchMode, setLaunchMode] = useState("practice");
   const [existingBuilds, setExistingBuilds] = useState({ practice: null });
@@ -39,6 +43,10 @@ const Docs = () => {
   const studentId = localStorage.getItem("id");
   const isStudent = role === "User" || role === "Student";
   const isManagement = ["Admin", "SuperAdmin", "admin"].includes(role);
+  const isInstructor = role === "Instructor";
+  const isExaminer = role === "Examiner";
+  const canUploadDocs = isManagement || isInstructor;     // Admin + Instructor only
+  const canManageStudents = isManagement || isInstructor; // Admin + Instructor only
 
   useEffect(() => { loadDocs(); loadUnityBuilds(); if (!isStudent) loadClassStudents(); }, [classId, uploadDoc]);
 
@@ -58,6 +66,46 @@ const Docs = () => {
     catch { setClassStudents([]); }
   };
 
+  const loadAllStudents = async () => {
+    try { const r = await api.get(`/users?role=User`); setAllStudents(r.data || []); }
+    catch { setAllStudents([]); }
+  };
+
+  const openStudentsModal = async () => {
+    setShowViewStudentsModal(true);
+    setStudentTab("current");
+    setStudentSearch("");
+    setStudentActionMsg("");
+    loadAllStudents();
+  };
+
+  const addStudentToClass = async (studentId) => {
+    try {
+      await api.post(`/classes/${classId}/students`, {
+        studentIds: [studentId],
+        userRole: role,
+      });
+      setStudentActionMsg("✅ Student added!");
+      await loadClassStudents();
+      setTimeout(() => setStudentActionMsg(""), 2000);
+    } catch (err) {
+      setStudentActionMsg("❌ " + (err.response?.data?.error || "Failed to add"));
+    }
+  };
+
+  const removeStudentFromClass = async (studentId) => {
+    try {
+      await api.delete(`/classes/${classId}/students`, {
+        data: { studentIds: [studentId], userRole: role }
+      });
+      setStudentActionMsg("✅ Removed!");
+      await loadClassStudents();
+      setTimeout(() => setStudentActionMsg(""), 2000);
+    } catch (err) {
+      setStudentActionMsg("❌ " + (err.response?.data?.error || "Failed to remove"));
+    }
+  };
+
   const loadUnityBuilds = async () => {
     try {
       const r = await api.get(`/unity/builds/${classId}`);
@@ -69,7 +117,7 @@ const Docs = () => {
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: <FiGrid size={16} /> },
     { id: "classes", label: "Classes", icon: <FaUsers size={16} /> },
-    { id: "test-maker", label: "Test Maker", icon: <FaMagic size={16} />, roles: ["Instructor", "Admin", "SuperAdmin", "admin", "Examiner"] },
+    { id: "test-maker", label: "Test Maker", icon: <FaMagic size={16} />, roles: ["Examiner"] },
     { id: "tests", label: "Tests", icon: <FaFileSignature size={16} />, roles: ["Instructor", "Admin", "SuperAdmin", "admin", "Examiner"] },
   ].filter(item => !item.roles || item.roles.includes(role));
 
@@ -99,7 +147,11 @@ const Docs = () => {
       {/* ══ SIDEBAR ══════════════════════════════════════════ */}
       <aside className="flex flex-col h-full z-50 transition-all duration-500 border-r border-black/5" style={{ width: sidebarCollapsed ? 70 : 220, backgroundColor: "#1A0501" }}>
         <div className="p-5 mb-4 flex items-center justify-between">
-          <button onClick={() => navigate('/classes')} className="p-2 rounded-lg text-white/20 hover:text-[#D4AF37] hover:bg-white/5"><FiArrowLeft size={16} /></button>
+          <button onClick={() => {
+              if (isManagement) navigate('/dashboard');
+              else if (isStudent) navigate('/student-dashboard');
+              else navigate('/classes');
+          }} className="p-2 rounded-lg text-white/20 hover:text-[#D4AF37] hover:bg-white/5"><FiArrowLeft size={16} /></button>
           {!sidebarCollapsed && <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#D4AF37] ml-2">Documents</span>}
           <button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className="p-2 rounded-lg text-white/20 hover:text-white ml-auto"><FiMenu size={16} /></button>
         </div>
@@ -131,19 +183,61 @@ const Docs = () => {
             <h1 className="text-md font-black text-[#1A0501] uppercase tracking-tight">{classData.class_name || 'Loading...'}</h1>
           </div>
 
-          <div className="flex items-center gap-2">
-            {!isStudent && (
-              <>
-                <button onClick={() => setUploadDoc(true)} className="px-4 py-2 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-all"><FiPlus size={12} /> Upload Document</button>
-                <button onClick={() => setShowViewStudentsModal(true)} className="px-4 py-2 bg-[#FAEEEB] text-[#1A0501] rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1A0501] hover:text-[#D4AF37] transition-all"><FiUsers size={12} /> Students</button>
-              </>
-            )}
-            <button disabled={!existingBuilds.practice} onClick={() => { setLaunchMode("practice"); setShowLaunchModal(true); }} className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 transition-all ${existingBuilds.practice ? 'bg-[#10b981] text-white hover:scale-105' : 'bg-black/5 text-black/20'}`}><FiActivity size={12} /> Launch VR</button>
+          <div className="flex items-center gap-3">
+            {/* Role badge */}
+            <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${
+              isManagement ? 'bg-[#D4AF37]/15 text-[#92720f] border-[#D4AF37]/40' :
+              isInstructor ? 'bg-blue-50 text-blue-700 border-blue-200' :
+              isExaminer   ? 'bg-purple-50 text-purple-700 border-purple-200' :
+              'bg-green-50 text-green-700 border-green-200'
+            }`}>
+              {isManagement ? '🛡 Admin' : isInstructor ? '📚 Instructor' : isExaminer ? '📝 Examiner' : '🎓 Student'}
+            </span>
+
+            <div className="flex items-center gap-2">
+              {canUploadDocs && (
+                <>
+                  <button onClick={() => setUploadDoc(true)} className="px-4 py-2 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-all"><FiPlus size={12} /> Upload Document</button>
+                  <button onClick={openStudentsModal} className="px-4 py-2 bg-[#FAEEEB] text-[#1A0501] rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-[#1A0501] hover:text-[#D4AF37] transition-all"><FiUsers size={12} /> Students</button>
+                </>
+              )}
+              {isExaminer && (
+                <button
+                  onClick={() => navigate(`/${classId}/generatetest`)}
+                  className="px-4 py-2 bg-[#D4AF37] text-[#1A0501] rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-all shadow-lg"
+                >
+                  <FaMagic size={12} /> Generate Test
+                </button>
+              )}
+              <button disabled={!existingBuilds.practice} onClick={() => { setLaunchMode("practice"); setShowLaunchModal(true); }} className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 transition-all ${existingBuilds.practice ? 'bg-[#10b981] text-white hover:scale-105' : 'bg-black/5 text-black/20'}`}><FiActivity size={12} /> Launch VR</button>
+            </div>
           </div>
         </header>
 
         <div className="flex-1 overflow-y-auto p-8">
           <div className="max-w-[1200px] mx-auto">
+
+            {/* Role context banners */}
+            {isExaminer && (
+              <div className="mb-6 px-5 py-4 rounded-2xl flex items-start gap-4 border"
+                style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', borderColor: '#c4b5fd' }}>
+                <span style={{ fontSize: 22 }}>📝</span>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-purple-700 mb-0.5">Examiner View — Read Only</p>
+                  <p className="text-[9px] text-purple-500 font-medium">Browse the class documents below. When ready, click <strong>Generate Test</strong> to create an AI-powered exam from these PDFs.</p>
+                </div>
+              </div>
+            )}
+            {isInstructor && (
+              <div className="mb-6 px-5 py-4 rounded-2xl flex items-start gap-4 border"
+                style={{ background: 'linear-gradient(135deg,#eff6ff,#dbeafe)', borderColor: '#93c5fd' }}>
+                <span style={{ fontSize: 22 }}>📚</span>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-blue-700 mb-0.5">Instructor View</p>
+                  <p className="text-[9px] text-blue-500 font-medium">Upload documents, manage students, and review class materials. Examiners use these documents to generate tests.</p>
+                </div>
+              </div>
+            )}
             {/* Toolbar */}
             <div className="flex items-center justify-between mb-8">
               <div className="flex bg-white px-1.5 py-1.5 rounded-xl border border-black/5 shadow-sm">
@@ -201,27 +295,101 @@ const Docs = () => {
       <LaunchingAnimation isOpen={showLaunchModal} onClose={() => setShowLaunchModal(false)} onConfirm={() => { try { fetch(`http://localhost:5000/unity/practice/${classId}?studentId=${studentId}`); } catch (e) { } }} mode={launchMode} />
 
       {showViewStudentsModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-[#1A0501]/60 backdrop-blur-sm transition-all" onClick={() => setShowViewStudentsModal(false)}>
-          <div className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
-            <div className="p-5 border-b border-black/5 flex justify-between items-center bg-[#FAEEEB]/30">
-              <h3 className="text-[10px] font-black uppercase tracking-widest text-[#1A0501]">Students</h3>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-[#1A0501]/60 backdrop-blur-sm" onClick={() => setShowViewStudentsModal(false)}>
+          <div className="w-full max-w-md bg-white rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]" onClick={e => e.stopPropagation()}>
+
+            {/* Header */}
+            <div className="p-5 border-b border-black/5 flex items-center justify-between bg-[#FAEEEB]/30 flex-shrink-0">
+              <div>
+                <h3 className="text-[10px] font-black uppercase tracking-widest text-[#1A0501]">Manage Students</h3>
+                <p className="text-[8px] text-black/30 font-bold uppercase tracking-widest mt-0.5">{classStudents.length} enrolled</p>
+              </div>
               <button onClick={() => setShowViewStudentsModal(false)} className="text-black/20 hover:text-black transition-all"><FiX size={16} /></button>
             </div>
-            <div className="p-5 max-h-[60vh] overflow-y-auto space-y-2">
-              {classStudents.length === 0 ? (
-                <p className="text-[10px] font-black uppercase text-black/20 text-center py-10">No Students assigned</p>
-              ) : (
-                classStudents.map((s, i) => (
-                  <div key={s.id} className="flex items-center gap-3 p-3 rounded-xl bg-[#FAEEEB]/30 border border-black/5">
-                    <div className="w-6 h-6 rounded bg-[#1A0501] text-[#D4AF37] flex items-center justify-center font-black text-[9px]">{i + 1}</div>
+
+            {/* Tabs */}
+            <div className="flex border-b border-black/5 flex-shrink-0">
+              {[{ id: 'current', label: `Enrolled (${classStudents.length})` }, { id: 'add', label: 'Add Students' }].map(t => (
+                <button key={t.id} onClick={() => { setStudentTab(t.id); setStudentSearch(''); setStudentActionMsg(''); }}
+                  className={`flex-1 py-3 text-[9px] font-black uppercase tracking-widest transition-all ${studentTab === t.id ? 'bg-[#1A0501] text-[#D4AF37]' : 'text-black/30 hover:text-black'
+                    }`}>{t.label}</button>
+              ))}
+            </div>
+
+            {/* Status message */}
+            {studentActionMsg && (
+              <div className="px-5 py-2 text-[9px] font-black uppercase tracking-widest text-center flex-shrink-0"
+                style={{ color: studentActionMsg.startsWith('✅') ? '#10b981' : '#ef4444' }}>{studentActionMsg}</div>
+            )}
+
+            {/* ── CURRENT STUDENTS TAB ── */}
+            {studentTab === 'current' && (
+              <div className="flex-1 overflow-y-auto p-5 space-y-2">
+                {classStudents.length === 0 ? (
+                  <div className="py-16 text-center">
+                    <FiUsers size={32} className="mx-auto mb-3 text-black/10" />
+                    <p className="text-[9px] font-black uppercase text-black/20">No students enrolled yet</p>
+                    <button onClick={() => setStudentTab('add')} className="mt-4 px-4 py-2 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[9px] font-black uppercase tracking-widest">+ Add Students</button>
+                  </div>
+                ) : classStudents.map((s, i) => (
+                  <div key={s.id} className="flex items-center gap-3 p-3 rounded-xl bg-[#FAEEEB]/30 border border-black/5 group">
+                    <div className="w-7 h-7 rounded-lg bg-[#1A0501] text-[#D4AF37] flex items-center justify-center font-black text-[8px] flex-shrink-0">{i + 1}</div>
                     <div className="flex-1 min-w-0">
                       <p className="text-[10px] font-black uppercase text-[#1A0501] truncate">{s.name}</p>
-                      <p className="text-[8px] font-bold text-black/30 uppercase tracking-widest">{s.army_no || 'NO-ID'}</p>
+                      <p className="text-[8px] font-bold text-black/30 uppercase tracking-widest">{s.army_no || s.course_no || 'No ID'}</p>
+                    </div>
+                    <button onClick={() => removeStudentFromClass(s.id)}
+                      className="opacity-0 group-hover:opacity-100 px-2 py-1 rounded-lg bg-red-50 text-red-400 hover:bg-red-500 hover:text-white text-[8px] font-black uppercase tracking-widest transition-all flex-shrink-0">
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* ── ADD STUDENTS TAB ── */}
+            {studentTab === 'add' && (() => {
+              const enrolledIds = new Set(classStudents.map(s => s.id));
+              const available = allStudents.filter(s =>
+                !enrolledIds.has(s.id) &&
+                (!studentSearch || s.name?.toLowerCase().includes(studentSearch.toLowerCase()) ||
+                  s.army_no?.toLowerCase().includes(studentSearch.toLowerCase()))
+              );
+              return (
+                <>
+                  {/* Search bar */}
+                  <div className="px-5 pt-4 pb-2 flex-shrink-0">
+                    <div className="relative">
+                      <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-black/20" size={12} />
+                      <input className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#FAEEEB]/40 border border-black/5 focus:border-[#D4AF37] outline-none text-[10px] font-bold"
+                        placeholder="Search by name or army no..."
+                        value={studentSearch} onChange={e => setStudentSearch(e.target.value)} />
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                  <div className="flex-1 overflow-y-auto px-5 pb-5 space-y-2">
+                    {available.length === 0 ? (
+                      <p className="text-[9px] font-black uppercase text-black/20 text-center py-10">
+                        {studentSearch ? 'No match found' : 'All students are already enrolled'}
+                      </p>
+                    ) : available.map(s => (
+                      <div key={s.id} className="flex items-center gap-3 p-3 rounded-xl bg-white border border-black/5 hover:border-[#D4AF37]/30 transition-all">
+                        <div className="w-7 h-7 rounded-lg bg-[#FAEEEB] text-[#1A0501] flex items-center justify-center flex-shrink-0">
+                          <FaUserPlus size={10} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[10px] font-black uppercase text-[#1A0501] truncate">{s.name}</p>
+                          <p className="text-[8px] font-bold text-black/30 uppercase tracking-widest">{s.army_no || s.course_no || 'No ID'}</p>
+                        </div>
+                        <button onClick={() => addStudentToClass(s.id)}
+                          className="px-3 py-1.5 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[8px] font-black uppercase tracking-widest hover:scale-105 transition-all flex-shrink-0">
+                          + Add
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

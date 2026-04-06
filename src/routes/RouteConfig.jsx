@@ -104,18 +104,18 @@ const routesConfig = [
     roles: [...MANAGEMENT, 'Instructor', 'Examiner', 'admin']
   },
 
-  // Test generation (Examiner + management + Instructor)
+  // Test generation (Examiner only)
   {
     path: '/:classId/generatetest',
     element: <GenerateTest />,
-    roles: [...MANAGEMENT, 'Instructor', 'Examiner', 'admin']
+    roles: ['Examiner']
   },
 
-  // Test Maker tool
+  // Test Maker tool (Examiner only)
   {
     path: '/test-maker',
     element: <TestMaker />,
-    roles: ['Instructor', 'Examiner', ...MANAGEMENT, 'admin'],
+    roles: ['Examiner'],
     label: 'Test Maker'
   },
 

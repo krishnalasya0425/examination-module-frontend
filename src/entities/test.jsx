@@ -262,6 +262,83 @@ const testAPI = {
             throw error;
         }
     },
+
+    async generateFromDocument(file, config = {}) {
+        const API_ROOT = API_BASE_URL.replace('/tests', '');
+        const token = localStorage.getItem('token');
+        const types = (config.question_types || ['mcq', 'fill_in_the_blank', 'true_false']);
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('difficulty', config.difficulty || 'medium');
+        formData.append('number_of_sets', String(config.number_of_sets ?? 1));
+        formData.append('questions_per_set', String(config.questions_per_set ?? 10));
+        formData.append('topic_focus', config.topic_focus || '');
+        // Multipart: send array as JSON string — backend parses it
+        formData.append('question_types', JSON.stringify(types));
+        const res = await fetch(`${API_ROOT}/document-qa/generate`, {
+            method: 'POST',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            body: formData
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `Document AI generation failed (${res.status})`);
+        return data;
+    },
+
+    async getClassDocs(classId) {
+        const API_ROOT = API_BASE_URL.replace('/tests', '');
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_ROOT}/document-qa/class-docs/${classId}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Failed to fetch class documents');
+        return data.docs || [];
+    },
+
+    async generateFromClassDocs(classId, config = {}) {
+        const API_ROOT = API_BASE_URL.replace('/tests', '');
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_ROOT}/document-qa/generate-from-class/${classId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+                difficulty: config.difficulty || 'medium',
+                number_of_sets: config.number_of_sets ?? 1,
+                questions_per_set: config.questions_per_set ?? 10,
+                question_types: config.question_types || ['mcq', 'fill_in_the_blank', 'true_false'],
+                topic_focus: config.topic_focus || '',
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `Class AI generation failed (${res.status})`);
+        return data;
+    },
+
+    /**
+     * Create test sets directly from AI pre-divided sets.
+     * Takes the sets[] array returned by the AI and creates one DB test_set per set.
+     * @param {number} testId
+     * @param {{ sets, examType, passThreshold, classId }} payload
+     */
+    async createFromAISets(testId, payload) {
+        const API_ROOT = API_BASE_URL.replace('/tests', '');
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_ROOT}/test-sets/create-from-ai-sets/${testId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `Create AI sets failed (${res.status})`);
+        return data;
+    },
 };
 
 export default testAPI;

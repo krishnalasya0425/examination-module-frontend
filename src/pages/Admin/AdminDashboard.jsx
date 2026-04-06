@@ -58,6 +58,7 @@ export default function AdminDashboard() {
   const [retestHistory, setRetestHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [otpPanel, setOtpPanel] = useState(null); // { name, armyNo, otp }
 
   // Classes and Tests integrated state
   const [tests, setTests] = useState([]);
@@ -118,7 +119,7 @@ export default function AdminDashboard() {
 
       if (isInstructorOrExaminer) {
         tasks.push(fetchInstructorClasses());
-        tasks.push(fetchRetestRequests());
+        if (role === "Examiner") tasks.push(fetchRetestRequests());
         tasks.push(fetchTests());
       }
 
@@ -149,8 +150,8 @@ export default function AdminDashboard() {
 
   const fetchTests = async () => {
     try {
-      // Backend expects 'id' for instructor filtering
-      const res = isManagement ? await api.get('/tests') : await api.get(`/tests?id=${instructorId}`);
+      // Examiner and Management should view all tests
+      const res = (isManagement || role === "Examiner") ? await api.get('/tests') : await api.get(`/tests?id=${instructorId}`);
       setTests(res.data);
     } catch (err) {
       console.error("Error fetching tests:", err);
@@ -173,7 +174,8 @@ export default function AdminDashboard() {
   const fetchUsers = async (userRole) => {
     try {
       let queryParams = `role=${userRole}`;
-      if (isInstructorOrExaminer && userRole === 'User') {
+      // Instructors only see their own students
+      if (role === "Instructor" && userRole === 'User') {
         queryParams += `&instructorId=${instructorId}`;
       }
       const otpRes = await api.get(`/otp/admin-dashboard?${queryParams}`);
@@ -185,8 +187,8 @@ export default function AdminDashboard() {
 
   const fetchInstructorClasses = async () => {
     try {
-      // Management sees all classes, staff sees only their assigned ones
-      const classes = isManagement
+      // Management and Examiners see all classes, Instructors see only their assigned ones
+      const classes = (isManagement || role === "Examiner")
         ? await classAPI.getAllClasses(null, role)
         : await classAPI.getAllClasses(instructorId, role);
       setInstructorClasses(classes);
@@ -198,7 +200,7 @@ export default function AdminDashboard() {
   const fetchRetestRequests = async () => {
     try {
       setLoadingRetests(true);
-      const res = await retestAPI.getInstructorRequests(instructorId);
+      const res = await retestAPI.getInstructorRequests(role === 'Examiner' ? 'all' : instructorId);
       setRetestRequests(res.data);
     } catch (err) {
       console.error("Error fetching retest requests:", err);
@@ -316,10 +318,11 @@ export default function AdminDashboard() {
     navigate("/login");
   };
 
-  const generateOtp = async (armyNo) => {
+  const generateOtp = async (armyNo, userName) => {
     try {
-      await api.post("/otp/request", { armyNo });
-      alert("OTP generated!");
+      const res = await api.post("/otp/request", { armyNo });
+      const generatedOtp = res.data?.otp;
+      setOtpPanel({ name: userName || armyNo, armyNo, otp: generatedOtp });
       // Refresh current list
       const roleMap = { students: "User", instructors: "Instructor", examiners: "Examiner", admins: "Admin" };
       if (roleMap[activeTab]) fetchUsers(roleMap[activeTab]);
@@ -725,6 +728,21 @@ export default function AdminDashboard() {
               </div>
 
               <div className="flex items-center gap-2">
+                {/* Approve button — only for pending */}
+                {(u.status === 'Pending' || !u.status) && isManagement && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await api.put(`/users/${u.id}/status`, { status: 'Approved' });
+                        const roleMap = { students: 'User', instructors: 'Instructor', examiners: 'Examiner', admins: 'Admin' };
+                        if (roleMap[activeTab]) fetchUsers(roleMap[activeTab]);
+                      } catch { alert('Approval failed'); }
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-green-50 border border-green-200 text-green-600 hover:bg-green-500 hover:text-white hover:border-green-500 transition-all text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-1"
+                  >
+                    <FaCheck size={10} /> Approve
+                  </button>
+                )}
                 <button
                   onClick={() => startEdit(u)}
                   className="flex-1 py-2.5 rounded-xl bg-white border border-[#1A0501]/10 text-[#1A0501]/40 hover:text-[#1A0501] hover:bg-[#FAEEEB] transition-all text-[9px] font-black uppercase tracking-widest"
@@ -732,8 +750,9 @@ export default function AdminDashboard() {
                   Edit
                 </button>
                 <button
-                  onClick={() => generateOtp(u.army_no)}
+                  onClick={() => generateOtp(u.army_no, u.name)}
                   className="p-2.5 rounded-xl bg-[#FAEEEB] text-[#1A0501]/60 hover:text-[#1A0501] transition-all"
+                  title="Generate OTP"
                 >
                   <FaKey size={12} />
                 </button>
@@ -751,6 +770,7 @@ export default function AdminDashboard() {
                   <FaTrash size={12} />
                 </button>
               </div>
+
             </motion.div>
           ))}
         </div>
@@ -790,11 +810,30 @@ export default function AdminDashboard() {
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center justify-center gap-3">
+                      {(u.status === 'Pending' || !u.status) && isManagement && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await api.put(`/users/${u.id}/status`, { status: 'Approved' });
+                              const roleMap = { students: 'User', instructors: 'Instructor', examiners: 'Examiner', admins: 'Admin' };
+                              if (roleMap[activeTab]) fetchUsers(roleMap[activeTab]);
+                            } catch { alert('Approval failed'); }
+                          }}
+                          className="text-green-500 hover:text-green-700 transition-colors"
+                          title="Approve"
+                        ><FaCheck size={12} /></button>
+                      )}
                       <button onClick={() => startEdit(u)} className="text-[#1A0501]/30 hover:text-[#1A0501] transition-colors"><FaEdit size={12} /></button>
-                      <button onClick={() => generateOtp(u.army_no)} className="text-[#1A0501]/30 hover:text-gold transition-colors"><FaKey size={12} /></button>
-                      <button onClick={() => { }} className="text-[#1A0501]/30 hover:text-red-500 transition-colors"><FaTrash size={12} /></button>
+                      <button onClick={() => generateOtp(u.army_no, u.name)} className="text-[#1A0501]/30 hover:text-gold transition-colors" title="Generate OTP"><FaKey size={12} /></button>
+                      <button onClick={async () => {
+                        if (window.confirm(`Delete ${u.name}?`)) {
+                          try { await api.delete(`/users/${u.id}`); fetchUsers(activeTab === 'students' ? 'User' : 'Instructor'); }
+                          catch { alert('Deletion failed'); }
+                        }
+                      }} className="text-[#1A0501]/30 hover:text-red-500 transition-colors"><FaTrash size={12} /></button>
                     </div>
                   </td>
+
                 </tr>
               ))}
             </tbody>
@@ -1171,9 +1210,9 @@ export default function AdminDashboard() {
             { id: 'instructors', label: 'Instructors', icon: <FaChalkboardTeacher />, hide: !isManagement },
             { id: 'examiners', label: 'Examiners', icon: <FaFileSignature />, hide: !isManagement },
             { id: 'classes', label: 'Classes', icon: <FaUsers /> },
-            { id: 'test-maker', label: 'Test Maker', icon: <FaMagic /> },
+            { id: 'test-maker', label: 'Test Maker', icon: <FaMagic />, hide: role !== "Examiner" },
             { id: 'tests', label: 'Exam Bank', icon: <FaFileSignature /> },
-            { id: 'retest', label: 'Requests', icon: <FaSync />, badge: retestRequests.filter(r => r.status === 'Pending').length },
+            { id: 'retest', label: 'Requests', icon: <FaSync />, badge: retestRequests.filter(r => r.status === 'Pending').length, hide: role !== 'Examiner' },
             { id: 'history', label: 'Protocol Logs', icon: <FaDatabase />, hide: !isManagement },
           ].map(item => !item.hide && (
             <button
@@ -1231,6 +1270,81 @@ export default function AdminDashboard() {
 
       {/* Modals Container */}
       {renderModals()}
+
+      {/* ── OTP Display Panel ── */}
+      <AnimatePresence>
+        {otpPanel && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-[#1A0501]/70 backdrop-blur-sm p-6"
+            onClick={() => setOtpPanel(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0, y: 24 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 12 }}
+              transition={{ type: "spring", stiffness: 300, damping: 24 }}
+              className="relative w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-7 pt-7 pb-5 border-b border-black/5" style={{ background: 'linear-gradient(135deg,#1A0501 0%,#2d0a02 100%)' }}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#D4AF37] flex items-center justify-center shadow-lg">
+                      <FaKey size={14} className="text-[#1A0501]" />
+                    </div>
+                    <div>
+                      <p className="text-[8px] font-black uppercase tracking-[0.2em] text-[#D4AF37]/70">OTP Generated</p>
+                      <p className="text-xs font-black text-white mt-0.5 truncate max-w-[180px]">{otpPanel.name}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setOtpPanel(null)}
+                    className="p-1.5 rounded-lg text-white/30 hover:text-white hover:bg-white/10 transition-all"
+                  >
+                    <FiX size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* OTP Body */}
+              <div className="px-7 py-8 flex flex-col items-center">
+                <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#1A0501]/30 mb-4">One-Time Password</p>
+                <div
+                  className="w-full py-5 rounded-2xl flex items-center justify-center cursor-pointer select-all group relative"
+                  style={{ background: 'linear-gradient(135deg,#FAEEEB,#f5e0d5)', border: '2px solid #D4AF37' }}
+                  onClick={() => { navigator.clipboard.writeText(otpPanel.otp); }}
+                  title="Click to copy"
+                >
+                  <span className="text-4xl font-black tracking-[0.4em] text-[#1A0501] pl-4">{otpPanel.otp}</span>
+                  <span className="absolute top-2 right-3 text-[8px] font-black uppercase tracking-widest text-[#D4AF37] opacity-0 group-hover:opacity-100 transition-opacity">Copy</span>
+                </div>
+                <p className="mt-3 text-[8px] font-bold text-[#1A0501]/30 text-center">Army No: <span className="text-[#1A0501]/50 font-black">{otpPanel.armyNo}</span></p>
+                <p className="mt-1 text-[8px] text-[#1A0501]/20 font-bold text-center">Share this OTP with the student to reset their password</p>
+              </div>
+
+              {/* Footer */}
+              <div className="px-7 pb-6 flex gap-3">
+                <button
+                  onClick={() => { navigator.clipboard.writeText(otpPanel.otp); }}
+                  className="flex-1 py-3 rounded-xl bg-[#D4AF37] text-[#1A0501] text-[9px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg flex items-center justify-center gap-2"
+                >
+                  <FaKey size={10} /> Copy OTP
+                </button>
+                <button
+                  onClick={() => setOtpPanel(null)}
+                  className="px-5 py-3 rounded-xl bg-[#FAEEEB] text-[#1A0501]/50 text-[9px] font-black uppercase tracking-widest hover:bg-[#1A0501]/5 transition-all"
+                >
+                  Close
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

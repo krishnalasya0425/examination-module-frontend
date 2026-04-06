@@ -91,11 +91,20 @@ const DocumentViewerWithProgress = ({ doc, classId, studentId, onClose }) => {
                         setCurrentPage(pageNum);
 
                         setViewedPages(prev => {
-                            if (prev.has(pageNum)) return prev;
+                            let changed = false;
                             const next = new Set(prev);
-                            next.add(pageNum);
-                            setTimeout(() => trackPDFProgress(next.size, totalPages), 0);
-                            return next;
+                            // If user scrolled fast or skipped, treat all previous pages as read automatically
+                            for (let i = 1; i <= pageNum; i++) {
+                                if (!next.has(i)) {
+                                    next.add(i);
+                                    changed = true;
+                                }
+                            }
+                            if (changed) {
+                                setTimeout(() => trackPDFProgress(next.size, totalPages), 0);
+                                return next;
+                            }
+                            return prev;
                         });
                     }
                 }

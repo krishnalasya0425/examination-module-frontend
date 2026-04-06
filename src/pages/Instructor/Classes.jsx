@@ -26,7 +26,10 @@ const Classes = () => {
   const id = localStorage.getItem("id");
   const username = localStorage.getItem("name") || "User";
   const isManagement = ["Admin", "SuperAdmin", "admin"].includes(role);
+  const isInstructor = role === "Instructor";
+  const isExaminer = role === "Examiner";
   const isStudent = role === "User" || role === "Student";
+  const canManageClasses = isManagement || isInstructor; // can create/edit/delete classes
 
   const [classes, setClasses] = useState([]);
   const [instructors, setInstructors] = useState([]);
@@ -34,7 +37,7 @@ const Classes = () => {
   const navItems = React.useMemo(() => [
     { id: "dashboard", label: "Dashboard", icon: <FiGrid size={16} /> },
     { id: "classes", label: "Classes", icon: <FaUsers size={16} /> },
-    { id: "test-maker", label: "Test Maker", icon: <FaMagic size={16} />, roles: ["Instructor", "Admin", "SuperAdmin", "admin", "Examiner"] },
+    { id: "test-maker", label: "Test Maker", icon: <FaMagic size={16} />, roles: ["Examiner"] },
     { id: "tests", label: "Tests", icon: <FaFileSignature size={16} />, roles: ["Instructor", "Admin", "SuperAdmin", "admin", "Examiner"] },
   ].filter(item => !item.roles || item.roles.includes(role)), [role]);
   const [adminFilterInstructor, setAdminFilterInstructor] = useState("");
@@ -72,7 +75,11 @@ const Classes = () => {
         data = await classAPI.getAllClasses(adminFilterInstructor || null, role);
       } else if (isStudent) {
         data = await classAPI.getAllClasses(id, "User");
+      } else if (isExaminer) {
+        // Examiner sees all classes (read-only, to pick a class for test generation)
+        data = await classAPI.getAllClasses(null, "Admin");
       } else {
+        // Instructor sees their own classes
         data = await classAPI.getAllClasses(id, "Instructor");
       }
       setClasses(data);
@@ -184,15 +191,24 @@ const Classes = () => {
           <div>
             <div className="flex items-center gap-2 mb-0.5">
               <span className="text-[9px] font-black uppercase tracking-widest text-[#D4AF37]">Class Management</span>
-              <div className="w-1 h-1 rounded-full bg-black/10" />
-              <span className="text-[9px] font-black uppercase tracking-widest text-black/30">System Overview</span>
+              {/* <div className="w-1 h-1 rounded-full bg-black/10" /> */}
+              {/* <span className="text-[9px] font-black uppercase tracking-widest text-black/30">System Overview</span> */}
             </div>
             <h1 className="text-md font-black text-[#1A0501] uppercase tracking-tight">Classes Dashboard</h1>
           </div>
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <p className="text-[8px] font-black uppercase tracking-widest text-black/20">{role}</p>
-              <p className="text-xs font-black text-[#1A0501]">{username}</p>
+              <div className="flex items-center gap-2 justify-end mb-0.5">
+                <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${
+                  isManagement ? 'bg-[#D4AF37]/20 text-[#92720f] border border-[#D4AF37]/40' :
+                  isInstructor ? 'bg-blue-50 text-blue-700 border border-blue-200' :
+                  isExaminer  ? 'bg-purple-50 text-purple-700 border border-purple-200' :
+                  'bg-green-50 text-green-700 border border-green-200'
+                }`}>
+                  {isManagement ? '🛡 Admin' : isInstructor ? '📚 Instructor' : isExaminer ? '📝 Examiner' : '🎓 Student'}
+                </span>
+              </div>
+              <p className="text-[8px] font-black uppercase tracking-widest text-black/20">{username}</p>
             </div>
             <div className="w-8 h-8 rounded-full bg-[#1A0501] border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] shadow-lg"><FaUsers size={12} /></div>
           </div>
@@ -216,6 +232,17 @@ const Classes = () => {
               </div>
 
               <div className="flex flex-col md:flex-row gap-4 mb-6">
+                {/* Examiner read-only notice */}
+                {isExaminer && (
+                  <div className="w-full mb-2 px-4 py-3 rounded-2xl flex items-center gap-3 border"
+                    style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', borderColor: '#c4b5fd' }}>
+                    <span className="text-purple-500" style={{ fontSize: 18 }}>📖</span>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-purple-700">Read-Only Access</p>
+                      <p className="text-[9px] text-purple-500 font-medium">As an Examiner, open any class to use its PDFs for test generation.</p>
+                    </div>
+                  </div>
+                )}
                 <div className="relative flex-1 group">
                   <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-black/20 group-focus-within:text-[#D4AF37]" size={14} />
                   <input className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-black/5 focus:border-[#D4AF37] outline-none text-xs font-bold transition-all shadow-sm" placeholder="Search classes..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
@@ -224,7 +251,7 @@ const Classes = () => {
                   <button onClick={() => setViewMode("grid")} className={`p-1.5 rounded-lg transition-all ${viewMode === "grid" ? 'bg-[#1A0501] text-[#D4AF37]' : 'text-black/20'}`}><FiGrid size={14} /></button>
                   <button onClick={() => setViewMode("list")} className={`p-1.5 rounded-lg transition-all ${viewMode === "list" ? 'bg-[#1A0501] text-[#D4AF37]' : 'text-black/20'}`}><FiList size={14} /></button>
                 </div>
-                {isManagement && <button onClick={() => setActiveModal(MODAL.ADD)} className="px-5 py-2.5 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[9px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg flex items-center gap-2"><FiPlus size={14} /> Add New Class</button>}
+                {canManageClasses && <button onClick={() => setActiveModal(MODAL.ADD)} className="px-5 py-2.5 bg-[#1A0501] text-[#D4AF37] rounded-xl text-[9px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg flex items-center gap-2"><FiPlus size={14} /> Add New Class</button>}
               </div>
 
               {filteredClasses.length === 0 ? (
@@ -239,10 +266,10 @@ const Classes = () => {
 
                       <div className="flex items-center gap-2 w-full mt-auto">
                         <button onClick={() => navigate(`/${cls.id}/docs`)} className="flex-1 py-2.5 rounded-xl bg-[#FAEEEB] text-[#1A0501] font-black text-[9px] uppercase tracking-widest hover:bg-[#1A0501] hover:text-[#D4AF37] transition-all flex items-center justify-center gap-2">Open Class <FiArrowRight size={10} /></button>
-                        {isManagement && (
+                        {canManageClasses && (
                           <div className="flex gap-1">
                             <button onClick={() => openEdit(cls)} className="p-2.5 rounded-xl bg-[#FAEEEB] text-black/30 hover:text-black hover:bg-white border border-black/5 transition-all"><FiEdit size={12} /></button>
-                            <button onClick={() => openManageInstructors(cls)} className="p-2.5 rounded-xl bg-[#FAEEEB] text-black/30 hover:text-[#D4AF37] hover:bg-[#1A0501] border border-black/5 transition-all"><FiUsers size={12} /></button>
+                            {isManagement && <button onClick={() => openManageInstructors(cls)} className="p-2.5 rounded-xl bg-[#FAEEEB] text-black/30 hover:text-[#D4AF37] hover:bg-[#1A0501] border border-black/5 transition-all"><FiUsers size={12} /></button>}
                             <button onClick={() => handleDelete(cls.id)} className="p-2.5 rounded-xl bg-[#FAEEEB] text-black/30 hover:text-red-500 hover:bg-red-50 border border-black/5 transition-all"><FiTrash2 size={12} /></button>
                           </div>
                         )}
@@ -257,7 +284,7 @@ const Classes = () => {
                       <div className="w-8 h-8 rounded bg-[#1A0501] text-[#D4AF37] flex items-center justify-center font-black text-[10px]">{idx + 1}</div>
                       <div className="flex-1 min-w-0"><p className="text-[11px] font-black text-[#1A0501] uppercase tracking-tight">{cls.class_name}</p><p className="text-[8px] font-bold text-black/30 uppercase tracking-widest">Class ID: {cls.id}</p></div>
                       <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all" onClick={e => e.stopPropagation()}>
-                        {isManagement && (
+                        {canManageClasses && (
                           <>
                             <button onClick={() => openEdit(cls)} className="p-2 rounded-lg text-black/30 hover:text-black"><FiEdit size={14} /></button>
                             <button onClick={() => handleDelete(cls.id)} className="p-2 rounded-lg text-black/30 hover:text-red-500"><FiTrash2 size={14} /></button>
